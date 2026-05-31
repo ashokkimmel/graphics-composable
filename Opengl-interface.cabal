@@ -1,0 +1,98 @@
+cabal-version:      3.16
+name:               Compose
+
+version:            0.1.0.0
+
+license:            NONE
+
+author:             Unknown
+
+maintainer:         ashok.kimmel@gmail.com
+
+build-type:         Simple
+
+extra-doc-files:    CHANGELOG.md
+
+common warnings
+    ghc-options: -Wall
+
+library
+    import:           warnings
+
+    exposed-modules:
+        Graphics.Compose
+        Graphics.Compose.Color
+        Graphics.Compose.Translate
+
+        Graphics.Compose.Internal.Picture
+        Graphics.Compose.Internal.Image
+
+        Graphics.Compose.Internal.OpenGL.State
+        Graphics.Compose.Internal.OpenGL.Picture
+        Graphics.Compose.Internal.OpenGL.Text
+        Graphics.Compose.Internal.OpenGL.Render
+        Graphics.Compose.Internal.OpenGL.JuicyPixels
+
+        Graphics.Compose.Internal.JuicyPixels.FontTH
+        Graphics.Compose.Internal.JuicyPixels.Font
+        Graphics.Compose.Internal.JuicyPixels.Render
+        Graphics.Compose.Internal.JuicyPixels.PNG
+        Graphics.Compose.Internal.JuicyPixels.JPEG
+        Graphics.Compose.Internal.JuicyPixels.BMP
+
+        Graphics.Compose.Internal.Gloss.Gloss
+        Graphics.Compose.Internal.Gloss.Picture
+
+        Graphics.Compose.Internal.Picture.Color
+        Graphics.Compose.Internal.Picture.Data
+        Graphics.Compose.Internal.Picture.Transform
+        Graphics.Compose.Internal.Picture.Section
+        Graphics.Compose.Internal.Picture.Geometry
+
+    -- other-modules:
+        
+
+    build-depends:
+        , template-haskell-lift
+        , template-haskell
+        , base        >=4.8  && <5
+        , bmp         >=1.2  && <1.3
+        , bytestring  >=0.11 && <0.13
+        , containers  >=0.5  && <0.9
+        , GLFW-b      >=3.3  && <4
+        , OpenGL      >=2.12 && <3.1
+        , text        >=2.0  && <2.2
+        , gloss
+        , gloss-rendering
+        , JuicyPixels  >=3.3 && <3.4
+        , Rasterific   >=0.7
+        , FontyFruity  >=0.5
+        , vector       >=0.12
+        , linear       >=1.20
+        , directory    >=1.3
+        , process      >=1.6
+
+    hs-source-dirs:   lib
+    
+    default-language: GHC2024
+    default-extensions: MonadComprehensions,PatternSynonyms
+
+test-suite test 
+    import:           warnings
+    type:             exitcode-stdio-1.0
+    main-is:          Main.hs
+
+    build-depends:
+        , base         >=4.8  && <5
+        , Compose
+        , JuicyPixels  >=3.3  && <3.4
+        , text         >=2.0  && <2.2
+        , tasty        >=1.4  && <1.6
+        , tasty-golden >=2.3  && <2.4
+        , tasty-hunit  >=0.10 && <0.11
+        , filepath     >=1.4  && <1.6
+        , directory    >=1.3  && <1.4
+
+    hs-source-dirs:   test
+
+    default-language: GHC2024
