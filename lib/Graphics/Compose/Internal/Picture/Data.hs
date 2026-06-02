@@ -10,7 +10,7 @@
 module Graphics.Compose.Internal.Picture.Data
   (module Graphics.Compose.Internal.Picture.Data
   , module Graphics.Compose.Internal.Picture.Geometry 
-  , Shape(runShape,Shape,Overlay,AtomicShape,Translate,Scale,EmptyShape,Crop)
+  , Shape'(runShape,Shape,Overlay,AtomicShape,Translate,Scale,Rotate,EmptyShape,Crop)
   ) where
 import Graphics.Compose.Internal.Picture.Geometry hiding (scale,translate,rotate)
 import Data.Bifunctor
@@ -113,13 +113,18 @@ pattern With_ a <- With _ a
 
 {-# COMPLETE With_ #-}
 
--- | Axis-aligned bounding box.
+-- | Axis-aligned bounding box at a given axis angle.
 -- All coordinates are in shape-space (Y axis points upward, origin at centre).
-data Section = Section
+data Box = Box
   { bottomLeft :: Point  -- ^ Lower-left corner.
   , topRight   :: Point  -- ^ Upper-right corner.
   } deriving Show
-
+newtype AxisBox = AxisBox { runAxisBox :: Box } deriving Show
+-- | Bounding box as a function of the axis angle (in radians).
+-- @runSection 0@ gives the standard axis-aligned box.
+newtype Section = Section { runSection :: Angle -> Box }
+getAxisBox :: Section -> AxisBox
+getAxisBox (Section s) = AxisBox (s A.zero)
 class Functor f => TupleLike f where
   extract :: f a -> a
 
@@ -148,42 +153,49 @@ maxPoint (Point x1 y1) (Point x2 y2) = Point (max x1 x2) (max y1 y2)
 minPoint :: Point -> Point -> Point
 minPoint (Point x1 y1) (Point x2 y2) = Point (min x1 x2) (min y1 y2)
 
+instance Semigroup AxisBox where
+  AxisBox (Box p1 p2) <> AxisBox (Box q1 q2) =
+    AxisBox $ Box (minPoint p1 q1) (maxPoint p2 q2)
+
 instance Semigroup Section where
-  (Section p1 p2) <> (Section q1 q2) =
-    let bl = minPoint p1 q1
-        tr = maxPoint p2 q2
-    in Section bl tr
+  s1 <> s2 = Section $ \a ->
+    let Box p1 p2 = runSection s1 a
+        Box q1 q2 = runSection s2 a
+    in Box (minPoint p1 q1) (maxPoint p2 q2)
 
 -- | A renderable picture together with its axis-aligned bounding box.
 -- The bounding box drives all layout combinators (@above@, @beside@, etc.).
 data Image = Image'
-  { boundingBox :: Section  -- ^ Tight bounding box of the image content.
+  { boundingBox :: AxisBox  -- ^ Cached axis-aligned bounding box.
   , shape       :: Shape
   } deriving Show
-pattern Image :: Section -> Shape -> Image
+pattern Image :: AxisBox -> Shape -> Image
 pattern Image s sh <- Image' s sh
 {-# COMPLETE Image #-}
 -- | Overlay two images, taking the union of their bounding boxes.
 combineImage :: Image -> Image -> Image
 combineImage (Image s1 sh1) (Image s2 sh2) = Image' (s1 <> s2) (Overlay sh1 sh2)
 
+
 -- | The tree of drawing commands that make up an image.
-data ShapeF a
+data ShapeF x a
   = AtomicShapeF (WithAntiAlias AtomicShape)
-  | OverlayF a a 
+  | OverlayF x a a
   | TranslateF (Translated a)
   | ScaleF (Scaled a)
-  | EmptyShapeF Point -- Size 
+  | RotateF (Angled a)
+  | EmptyShapeF Point -- Size
   | CropF (NonEmpty Point) a
   deriving (Functor, Foldable, Traversable,Show)
-data Shape = Shape {runShape :: (ShapeF Shape)} deriving Show 
-hyloShape :: (a -> ShapeF a) -> (ShapeF b -> b) -> a -> b 
-hyloShape coalg alg = go where 
+data Shape' x = Shape {runShape :: (ShapeF x (Shape' x))} deriving Show 
+type Shape = Shape' ()
+hylo :: Functor f => (a -> f a) -> (f b -> b) -> a -> b 
+hylo coalg alg = go where 
   go x = alg (fmap go (coalg x))
 pattern AtomicShape :: WithAntiAlias AtomicShape -> Shape
 pattern AtomicShape s = Shape (AtomicShapeF s)
 pattern Overlay :: Shape -> Shape -> Shape
-pattern Overlay s1 s2 = Shape (OverlayF s1 s2)
+pattern Overlay s1 s2 = Shape (OverlayF () s1 s2)
 pattern Translate :: Translated Shape -> Shape
 pattern Translate s <- Shape (TranslateF s) where 
   Translate s = Shape (TranslateF s)
@@ -193,14 +205,16 @@ pattern EmptyShape :: Point -> Shape
 pattern EmptyShape wh = Shape (EmptyShapeF wh)
 pattern Crop :: NonEmpty Point -> Shape -> Shape
 pattern Crop points s = Shape (CropF points s)
-{-# COMPLETE AtomicShape, Overlay, Translate, Scale, EmptyShape, Crop #-}
+pattern Rotate :: Angled Shape -> Shape
+pattern Rotate s = Shape (RotateF s)
+{-# COMPLETE AtomicShape, Overlay, Translate, Scale, Rotate, EmptyShape, Crop #-}
 
 instance Semigroup Shape where
   s1 <> s2 = Overlay s1 s2
 
 mapShape
   :: forall c.
-     (c Translation, c ScaleFactor, c (NonEmpty Point), c AtomicShape,c Point)
+     (c Translation, c ScaleFactor, c (NonEmpty Point), c AtomicShape, c Point, c Angle)
   => (forall a. c a => a -> a)
   -> Shape
   -> Shape
@@ -208,12 +222,13 @@ mapShape f (AtomicShape s) = AtomicShape $ f <$> s
 mapShape f (Overlay s1 s2) = Overlay (mapShape @c f s1) (mapShape @c f s2)
 mapShape f (Translate s) = Translate $ mapShape' @c f s
 mapShape f (Scale s) = Scale $ mapShape' @c f s
+mapShape f (Rotate s) = Rotate $ mapShape' @c f s
 mapShape f (Crop points s) = Crop (f points) (mapShape @c f s)
 mapShape f (EmptyShape wh) = EmptyShape $ f wh
 
 mapShape'
   :: forall c x.
-     (c Translation, c ScaleFactor, c (NonEmpty Point), c AtomicShape, c x,c Point)
+     (c Translation, c ScaleFactor, c (NonEmpty Point), c AtomicShape, c x, c Point, c Angle)
   => (forall a. c a => a -> a)
   -> With x Shape
   -> With x Shape
@@ -292,11 +307,11 @@ data NPAtomicShape
   | Text (WithLineColor TextShape)
   | Bitmap (Scaled BitmapData) deriving Show
 
-sectionHeight :: Section -> Float
-sectionHeight (Section (Point _ y1) (Point _ y2)) = abs (y2 - y1)
+sectionHeight :: AxisBox -> Float
+sectionHeight (AxisBox (Box (Point _ y1) (Point _ y2))) = abs (y2 - y1)
 
-sectionWidth :: Section -> Float
-sectionWidth (Section (Point x1 _) (Point x2 _)) = abs (x2 - x1)
+sectionWidth :: AxisBox -> Float
+sectionWidth (AxisBox (Box (Point x1 _) (Point x2 _))) = abs (x2 - x1)
 
 rotatePoint :: Angle -> Point -> Point
 rotatePoint angle (Point x y) =

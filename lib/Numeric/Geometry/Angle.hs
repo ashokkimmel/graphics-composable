@@ -3,7 +3,7 @@ module Numeric.Geometry.Angle
     (Angle
     , fromDeg, fromRad
     , toRad, toDeg,zero
-    , (-), (+),(*),atan2
+    , (-), (+),(*),atan2,atan
     , sin, cos, tan) where 
 -- | An angle stored internally in radians.
 -- Not necessarily normalized to any particular range, but the trigonometric functions will work correctly regardless of the range.
@@ -46,3 +46,5 @@ atan2 :: Float -> Float -> Angle
 atan2 y x = fromRad (P.atan2 y x)
 zero :: Angle
 zero = fromRad 0
+atan :: Float -> Angle
+atan = fromRad . P.atan

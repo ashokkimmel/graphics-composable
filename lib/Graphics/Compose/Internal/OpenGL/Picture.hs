@@ -43,6 +43,10 @@ renderShape state f shape' = do
       GL.preservingMatrix $ do
         GL.scale x y 1
         renderShape state f shape
+    Rotate (With angle shape) -> do
+      GL.preservingMatrix $ do
+        GL.rotate (A.toDeg angle) (GL.Vector3 0 0 1)
+        renderShape state f shape
     Crop polygon shape -> do
       GL.stencilTest $= GL.Enabled
       GL.clearStencil $= 0

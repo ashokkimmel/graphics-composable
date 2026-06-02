@@ -24,10 +24,10 @@
         - Add usage examples demonstrating the public API
 
 - ⬜ Improve polygon & curve support
-    - Current status: curve support incomplete; `PulledPoint` currently unused
+    - Current status: `CurveSegment` and `PulledPoint` are fully defined in `Data.hs` and have bounding-box support in `Section.hs`. However, the renderer (`OpenGL/Picture.hs`) ignores control points: `Curve` draws a straight line between endpoints only, and `Polygon` ignores `lpull`/`rpull`/`langle`/`rangle` on `PulledPoint`.
     - Actions:
-        - Implement `CurveSegment` support
-        - Support bezier/arc segments in polygons
+        - Implement real cubic Bézier rendering in `drawAtomicShape` for `Curve`
+        - Implement Bézier edge rendering for `Polygon` when pull magnitudes are non-zero
 
 - ⬜ Better documentation
     - Current status: Haddock docs present for many symbols; examples lacking
@@ -57,7 +57,7 @@
         - `gcompose-all`       — re-exports main API of all the above
         - `gcompose-gloss`     — conversion to/from Gloss `Picture`; deps: gcompose-core, gloss. This is lower priority than the others.
     - API thoughts:
-        - `gcompose-geometry` should have `Vector`, `Translation`, `Scale`, and `Angle` functions. The `Num Angle` and `Floating Angle` instances need to be removed in favor of the `degToAngle` and `radToAngle` constructors. If it turns out to be useful in the render pipeline to thread an accumulator, we could have a `Transform`, which represents first `Scale`ing then `Translate`ing.
+        - `gcompose-geometry` should have `Vector`, `Translation`, `Scale`, and `Angle` functions. ✅ `Num Angle` and `Floating Angle` instances removed; `fromDeg`/`fromRad` constructors in place. ✅ `Transform` accumulator type exists.
         - `gcompose-core` shouldn't allow access to `Image` constructor, as that is prone to bugs. The `useTransformation` function would probably become the main function for manipulating `Image`s. Also, smart constructors should be added to avoid redundant `Transform`s or `Scale`s.
         - `gcompose-create` will have 3 images. It will allow for dynamically created images, scilicet, images that take the size to render at as an argument, translated images, which support overlaying, but not above/beside. Finally, standard images, which support above, beside, overlay, and grid.
         - `gcompose-text` will simply use `unsafePerformIO` to obtain a font, and then defines `defaultFont`, `defaultTextInfo`, and `text :: Color -> Int -> Text -> Image`
@@ -72,10 +72,12 @@
         - Should theoretically work with brillo, gloss, or gcompose (assuming appropriatly exported internals)
         - `gcompose-export` wraps this
     - Prerequisites before splitting:
-        - Define a custom `data Color` with conversions at renderer boundaries
-        - Add the top level modules for each package. Not internal modules.
-        - Think about what the API of each package would be. 
-        - Extract `displayGL`/`displayGLFull` out of `Internal.Image` into `gcompose-game` (small but required)
+        - ✅ `Numeric.Geometry.Angle` module exists with `fromDeg`/`fromRad` constructors; `Num`/`Floating` instances removed
+        - ✅ `Translation` and `ScaleFactor` newtypes exist in `Picture.Geometry`
+        - ✅ `Transform rotate scale translate` accumulator type exists in `Picture.Geometry` (covers `RotateTranslate`, `RotateScaleTranslate`, etc.)
+        - ⬜ Define a custom `data Color` with conversions at renderer boundaries (currently `type Color = Color4 Float`, tightly coupled to OpenGL)
+        - ⬜ Add the top-level modules for each package (no internal modules)
+        - ⬜ Extract `displayGL`/`displayGLFull` out of `Internal.Image` into `gcompose-game` (small but required)
 
 - ⬜ Proper escape / game final-state handling
     - Current status: display works; game state return/escape not implemented

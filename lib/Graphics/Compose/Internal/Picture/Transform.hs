@@ -2,12 +2,11 @@
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE FlexibleInstances #-}
 module Graphics.Compose.Internal.Picture.Transform
-  ( rotateImage,rotateShape,scaleImage,translateImage,scaleImageTo,rotateTranslation,rotateScaleFactor,rotateAngled,rotatePulledPoint,rotateCurveSegment
+  ( rotateImage,rotateShape,scaleImage,translateImage,scaleImageTo,scaleAxisBox,translateAxisBox,rotateTranslation,rotateScaleFactor,rotateAngled,rotatePulledPoint,rotateCurveSegment
   ) where
 import Graphics.Compose.Internal.Picture.Section
 -- NonEmpty is available via other modules; no direct import needed here.
 import Graphics.Compose.Internal.Picture.Data
-import Data.Bifunctor (first)
 import Numeric.Geometry.Angle (Angle)
 import Numeric.Geometry.Angle qualified as A
 -- Concrete rotation helpers (replacing the removed `Rotate` class and its
@@ -36,12 +35,19 @@ rotateCurveSegment angle (CurveSegment s sA sP e eA eP) =
 
 rotateImage :: Angle -> Image -> Image
 rotateImage angle (Image _ shape) = shapeToImage $ rotateShape angle shape
+scaleAxisBox :: ScaleFactor -> AxisBox -> AxisBox
+scaleAxisBox (ScaleFactor sx sy) (AxisBox (Box p1 p2)) =
+  AxisBox $ Box (mapXY (*sx) (*sy) p1) (mapXY (*sx) (*sy) p2)
+
+translateAxisBox :: Translation -> AxisBox -> AxisBox
+translateAxisBox (Translation dx dy) (AxisBox (Box p1 p2)) =
+  AxisBox $ Box (mapXY (+dx) (+dy) p1) (mapXY (+dx) (+dy) p2)
+
 scaleImage :: ScaleFactor -> Image -> Image
-scaleImage sc (Image sect shape) = Image' (scaleSection sc sect) (Scale $ With sc shape)
+scaleImage sc (Image sect shape) = Image' (scaleAxisBox sc sect) (Scale $ With sc shape)
+
 translateImage :: Translation -> Image -> Image
-translateImage (Translation dx dy) (Image sect shape) = Image'
- (translateSection (Translation dx dy) sect) 
- (Translate $ WithTranslate dx dy shape)
+translateImage tr (Image sect shape) = Image' (translateAxisBox tr sect) (Translate $ With tr shape)
 -- So as not to exceed bounds or distort aspect ratio, we scale the image to fit within the target dimensions.
 scaleImageTo :: Float -> Float -> Image -> Image
 scaleImageTo targetWidth targetHeight img =
@@ -50,18 +56,5 @@ scaleImageTo targetWidth targetHeight img =
       scale = min (targetWidth / currentWidth) (targetHeight / currentHeight)
   in scaleImage (ScaleFactor scale scale) img
 
-rotateAtomicShape :: Angle -> AtomicShape -> AtomicShape
-rotateAtomicShape angle (Polygon colors points) = Polygon colors $ rotatePulledPoint angle <$> points
-rotateAtomicShape angle (Line color p1 p2) = Line color (rotatePoint angle p1) (rotatePoint angle p2)
-rotateAtomicShape angle (Curve color curveSegment) = Curve color (rotateCurveSegment angle curveSegment)
-rotateAtomicShape angle (NP npAtomicShape) = NP (rotateAngled angle npAtomicShape)
-
 rotateShape :: Angle -> Shape -> Shape
-rotateShape angle = hyloShape runShape alg where 
-  alg :: ShapeF Shape -> Shape
-  alg (AtomicShapeF s)   = AtomicShape (fmap (rotateAtomicShape angle) s)
-  alg (OverlayF s1 s2)   = Overlay s1 s2
-  alg (TranslateF s)     = Translate $ first (rotateTranslation angle) s
-  alg (ScaleF s)         = Scale     $ first (rotateScaleFactor angle) s 
-  alg (CropF points s)   = Crop (rotatePoint angle <$> points) s  
-  alg (EmptyShapeF size) = EmptyShape $ rotatePoint angle size
+rotateShape angle shape = Rotate $ With angle shape

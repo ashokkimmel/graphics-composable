@@ -35,8 +35,8 @@ addTranslated (Image ts) img =
         (foldr 
             (\(D.With translation newimg) acc -> acc `D.combineImage` 
                 T.translateImage translation (I.align2Image' (I.CenterAlign,I.CenterAlign) (I.MiddleAlign,I.MiddleAlign) newimg acc)) img ts)
-toSection :: Image -> S.Section
-toSection (Image ts) = foldMap1 (D.uncurryWith (\a b -> S.translateSection a (S.getSection b))) ts
+toSection :: Image -> D.AxisBox
+toSection (Image ts) = foldMap1 (D.uncurryWith (\a b -> T.translateAxisBox a (S.getSection b))) ts
 toImage :: Image -> D.Image
 toImage imglike = addTranslated imglike (I.rectangle C.transparent C.transparent (S.sectionWidth $ toSection imglike) (S.sectionHeight $ toSection imglike))
 overlay :: Image -> Image -> Image

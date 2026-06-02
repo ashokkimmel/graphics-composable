@@ -51,8 +51,8 @@ scale x y = T.scaleImage (ScaleFactor x y)
 
 -- | Convert an @(HorizontalAlignment, VerticalAlignment)@ pair and a
 -- 'Section' into the absolute @(x, y)@ point that the anchor refers to.
-getAlignment :: (HorizontalAlignment, VerticalAlignment) -> Section -> (Float, Float)
-getAlignment (ha, va) Section{bottomLeft=(Point left bottom), topRight=(Point right top)} =
+getAlignment :: (HorizontalAlignment, VerticalAlignment) -> AxisBox -> (Float, Float)
+getAlignment (ha, va) (AxisBox Box{bottomLeft=(Point left bottom), topRight=(Point right top)}) =
     let x = left + (right - left) * case ha of
                 LeftAlign   -> 0
                 CenterAlign -> 0.5
@@ -185,7 +185,7 @@ circle color radius = shapeToImage
 -- | An axis-aligned ellipse with the given colour, width, and height.
 ellipse :: Color -> Float -> Float -> Image
 ellipse color width height =
-    Image' (Section (Point (-width / 2) (-height / 2)) (Point (width / 2) (height / 2)))
+    Image' (AxisBox $ Box (Point (-width / 2) (-height / 2)) (Point (width / 2) (height / 2)))
       (AtomicShape (With NoAntiAlias
         (NP (WithAngle A.zero
           (Ellipse (WithShapeColors (Just color) (Just color)
@@ -210,7 +210,7 @@ polygon fillColor outlineColor points =
                 minY = minimum [y | Point _ y <- nonEmptyPoints]
                 maxY = maximum [y | Point _ y <- nonEmptyPoints]
                 pulledPoints = fmap (PulledPoint 0 A.zero 0 A.zero) nonEmptyPoints
-            in Image' (Section (Point minX minY) (Point maxX maxY))
+            in Image' (AxisBox $ Box (Point minX minY) (Point maxX maxY))
                      (AtomicShape (With NoAntiAlias
                        (Polygon (ShapeColors { fillColor = Just fillColor, outlineColor = Just outlineColor }) pulledPoints)))
 
@@ -219,7 +219,7 @@ polygon fillColor outlineColor points =
 rectangle :: Color -> Color -> Float -> Float -> Image
 rectangle fillColor outlineColor width height =
     let points = [Point 0 0, Point width 0, Point width height, Point 0 height]
-    in Image' (Section (Point 0 0) (Point width height))
+    in Image' (AxisBox $ Box (Point 0 0) (Point width height))
              (AtomicShape (With NoAntiAlias
                (Polygon (ShapeColors { fillColor = Just fillColor, outlineColor = Just outlineColor })
                  (NE.fromList (map (PulledPoint 0 A.zero 0 A.zero) points)))))
@@ -243,9 +243,9 @@ crop points img = crop' (fmap (addPoints (sectionCenter (getSection img))) point
 -- @cropAll (left, right, top, bottom) img@
 cropAll :: (Float, Float, Float, Float) -> Image -> Image
 cropAll (left, right, top, bottom)
-        img@(Image Section{bottomLeft = Point imgLeft imgBottom, topRight = Point imgRight imgTop} _) =
-    crop' (toRectangle Section{ bottomLeft = Point (imgLeft + left)  (imgBottom + bottom)
-                               , topRight   = Point (imgRight - right) (imgTop - top) }) img
+        img@(Image (AxisBox Box{bottomLeft = Point imgLeft imgBottom, topRight = Point imgRight imgTop}) _) =
+    crop' (toRectangle (AxisBox Box{bottomLeft = Point (imgLeft + left)  (imgBottom + bottom)
+                                    , topRight   = Point (imgRight - right) (imgTop - top) })) img
 
 -- | Trim @x@ units from the left edge.
 cropLeft   :: Float -> Image -> Image
