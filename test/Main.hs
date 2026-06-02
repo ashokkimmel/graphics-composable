@@ -19,8 +19,7 @@ import Graphics.Compose.Translate qualified as T
 import Graphics.Compose.Color as C
 import Graphics.Compose.Internal.OpenGL.State qualified as RS
 import Codec.Picture qualified as JP
-import Graphics.Compose.Internal.JuicyPixels.PNG (renderToPNG)
-
+import Graphics.Compose.Text (text)
 import Test.Tasty (defaultMain, testGroup, TestTree)
 import Test.Tasty.Golden (goldenVsFile)
 
@@ -33,14 +32,14 @@ goldenDir, outDir :: FilePath
 goldenDir = "test" </> "golden"
 outDir    = "test" </> "out"
 
--- | Render @img@ to @outDir\/<name>.png@ and diff against @goldenDir\/<name>.png@.
--- Old CPU JuicyPixels renderer golden test
-golden :: String -> Image -> TestTree
-golden name img =
-  goldenVsFile name
-    (goldenDir </> name <> ".png")
-    (outDir    </> name <> ".png")
-    (renderToPNG (outDir </> name <> ".png") (round $ imageWidth img) (round $ imageHeight img) C.white img)
+-- -- | Render @img@ to @outDir\/<name>.png@ and diff against @goldenDir\/<name>.png@.
+-- -- Old CPU JuicyPixels renderer golden test
+-- golden :: String -> Image -> TestTree
+-- golden name img =
+--   goldenVsFile name
+--     (goldenDir </> name <> ".png")
+--     (outDir    </> name <> ".png")
+--     (renderToPNG (outDir </> name <> ".png") (round $ imageWidth img) (round $ imageHeight img) C.white img)
 
 -- New OpenGL offscreen renderer golden test
 goldenGL :: String -> Image -> TestTree
@@ -91,9 +90,10 @@ tests carpet5 = testGroup "Renderers" $
         , ("text-only",          testTextOnly)
         , ("text-over-shape",    testTextOverShape)
         , ("chinese-text",       testChineseText)
+        , ("chess-board",         chessBoard)
         ]
-  in concatMap (\(n,img) -> [golden n img, goldenGL (n ++ "-gl") img]) cases
-     ++ [golden "carpet5" carpet5, goldenGL "carpet5-gl" carpet5]
+  in concatMap (\(n,img) -> [goldenGL (n ++ "-gl") img]) cases
+     ++ [goldenGL "carpet5-gl" carpet5]
 
 -- ---------------------------------------------------------------------------
 -- Test images
@@ -214,7 +214,7 @@ testRotate =
           , (line C.black (subPoints (Point 0 (-95)) (Point 0 95)))
           , moved
           , bg]
-      trimmed = cropAll (22, 28, 18, 26) withGuides
+      trimmed = withGuides
       octagon =
           Point (-90)   0 NE.:|
         [ Point (-60)  60
@@ -225,7 +225,7 @@ testRotate =
         , Point   0  (-90)
         , Point (-60) (-60)
         ]
-  in crop octagon trimmed
+  in rotate 30 $ crop octagon trimmed
 
 -- | A panel with two diagonal lines, cropped on all four sides.
 -- Verifies that 'cropAll' trims a fixed margin from every edge.
@@ -251,7 +251,11 @@ testCropPolygon =
         , Point (-100)   0
         ]
   in crop diamond layers
-
+chessBoard :: Image
+chessBoard = grid $ take 8 $ take 8 <$> iterate (drop 1) (cycle [blackSquare, whiteSquare]) where 
+  blackSquare = rectangle C.brown C.black 50 50
+  whiteSquare = rectangle C.white C.black 50 50
+  
 -- | Black text "Salve" on a white background.
 -- Verifies that the font embeds correctly, text renders, and the bounding
 -- box centres the string in the canvas.
