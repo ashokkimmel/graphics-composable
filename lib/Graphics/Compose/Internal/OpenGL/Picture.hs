@@ -16,7 +16,7 @@ import Graphics.Rendering.OpenGL (HasGetter (get), ($=))
 import Graphics.Rendering.OpenGL qualified as GL
 import Unsafe.Coerce
 import Graphics.Compose.Internal.OpenGL.Text (renderTextToTexture)
-
+import Numeric.Geometry.Angle qualified as A
 renderImage :: State -> Float -> Image -> IO ()
 renderImage s f (Image sect a) = renderShape s f (Translate (WithTranslate (-cx) (-cy) a))
   where
@@ -93,34 +93,34 @@ drawAtomicShape ref atomicShape = do
         GL.vertex (GL.Vertex2 ex ey)
     NP (WithAngle ang a) -> do
       GL.preservingMatrix $ do
-        GL.rotate (angToDeg ang) (GL.Vector3 0 0 1)
+        GL.rotate (A.toDeg ang) (GL.Vector3 0 0 1)
         drawNPAtomicShape ref a
 
 drawNPAtomicShape :: IORef [Texture] -> NPAtomicShape -> IO ()
 drawNPAtomicShape x (Ellipse (WithShapeColors filled outline (EllipseShape w h Nothing))) = 
-  drawNPAtomicShape x (Ellipse (WithShapeColors filled outline (EllipseShape w h (Just (radToAngle (2 * pi))))))
+  drawNPAtomicShape x (Ellipse (WithShapeColors filled outline (EllipseShape w h (Just (A.fromRad (2 * pi))))))
 drawNPAtomicShape _ (Ellipse (WithShapeColors filled outline  (EllipseShape w h (Just wedgeAngle)))) = do
   GL.preservingMatrix $ do
     GL.scale 1 (h / w) 1
-    let n = round $ angToDeg wedgeAngle :: Int  -- Higher tessellation for smoother circles
-        fullCircle = radToAngle (2 * pi)
+    let n = round $ A.toDeg wedgeAngle :: Int  -- Higher tessellation for smoother circles
+        fullCircle = A.fromRad (2 * pi)
     case filled of 
       Just filledColor -> do 
         GL.color filledColor
-        if wedgeAngle >= fullCircle - radToAngle 0.0001
+        if wedgeAngle >= fullCircle A.- A.fromRad 0.0001
           then GL.renderPrimitive GL.Polygon $ do
                  mapM_
                    (\i ->
-                     let angle = wedgeAngle * fromIntegral i / fromIntegral n
-                      in GL.vertex (GL.Vertex2 (w / 2 * cosAngle angle) (w / 2 * sinAngle angle))
+                     let angle = wedgeAngle A.* (fromIntegral i / fromIntegral n)
+                      in GL.vertex (GL.Vertex2 (w / 2 * A.cos angle) (w / 2 * A.sin angle))
                    )
                    [0 .. n]
           else GL.renderPrimitive GL.TriangleFan $ do
                  GL.vertex (GL.Vertex2 (0 :: Float) 0)
                  mapM_
                    (\i ->
-                     let angle = wedgeAngle * fromIntegral i / fromIntegral n
-                      in GL.vertex (GL.Vertex2 (w / 2 * cosAngle angle) (w / 2 * sinAngle angle))
+                     let angle = wedgeAngle A.* (fromIntegral i / fromIntegral n)
+                      in GL.vertex (GL.Vertex2 (w / 2 * A.cos angle) (w / 2 * A.sin angle))
                    )
                    [0 .. n]
       Nothing -> return ()
@@ -129,7 +129,7 @@ drawNPAtomicShape _ (Ellipse (WithShapeColors filled outline  (EllipseShape w h 
         GL.color outlineColor
         GL.lineWidth $= 1
         GL.renderPrimitive GL.LineStrip $ do
-          mapM_ (\i -> let angle = wedgeAngle * fromIntegral i / fromIntegral n in GL.vertex (GL.Vertex2 (w / 2 * cosAngle angle) (w / 2 * sinAngle angle))) [0 .. n]
+          mapM_ (\i -> let angle = wedgeAngle A.* (fromIntegral i / fromIntegral n) in GL.vertex (GL.Vertex2 (w / 2 * A.cos angle) (w / 2 * A.sin angle))) [0 .. n]
       Nothing -> return ()
   
 drawNPAtomicShape ref (Text (WithLineColor color ts)) = do

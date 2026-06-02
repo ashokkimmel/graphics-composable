@@ -32,7 +32,8 @@ import Graphics.Compose.Internal.Picture.Data
 import Graphics.Gloss.Data.Bitmap ( BitmapData, bitmapSize )
 import Graphics.Text.TrueType (BoundingBox(..), stringBoundingBox, PointSize (PointSize))
 import qualified Data.List.NonEmpty as NE
-
+import Numeric.Geometry.Angle (Angle)
+import Numeric.Geometry.Angle qualified as A
 pointsToSection :: Point -> Point -> Section
 pointsToSection (Point x1 y1) (Point x2 y2) =
   Section (Point (min x1 x2) (min y1 y2)) (Point (max x1 x2) (max y1 y2))
@@ -73,7 +74,7 @@ getTextSection (TextShape txt _yScl sz (TextInfo font _ _ _)) =
 
 controlPointFromPull :: Point -> Float -> Angle -> Point
 controlPointFromPull (Point px py) pull angle =
-  Point (px + pull * cosAngle angle) (py + pull * sinAngle angle)
+  Point (px + pull * A.cos angle) (py + pull * A.sin angle)
 getPulledPointSection :: PulledPoint -> Section
 getPulledPointSection (PulledPoint lp lA rp rA (Point px py)) =
     let leftControl = if lp == 0 then Nothing else Just (controlPointFromPull (Point px py) lp lA)
@@ -119,16 +120,14 @@ scaleSection (ScaleFactor x y) = mapSection $ mapXY (* x) (* y)
 
 ellipsePointAt :: Float -> Float -> Angle -> Point
 ellipsePointAt w h angle =
-  let rad = angToRad angle
-  in Point ((w / 2) * cos rad) ((h / 2) * sin rad)
+  Point ((w / 2) * A.cos angle) ((h / 2) * A.sin angle)
 
 extremaAngles :: Angle -> [Angle]
 extremaAngles theta =
-  let t = angToRad theta
-  in [ radToAngle (atan2 1 0 - t)
-     , radToAngle (atan2 (-1) 0 - t)
-     , radToAngle (atan2 (-1) 0 - t)
-     , radToAngle (atan2 1 0 - t)
+     [ A.atan2 1    0 A.- theta
+     , A.atan2 (-1) 0 A.- theta
+     , A.atan2 (-1) 0 A.- theta
+     , A.atan2 1    0 A.- theta
      ]
 
 getEllipseSection :: Angle -> EllipseShape -> Section
@@ -136,14 +135,14 @@ getEllipseSection angle (EllipseShape w h Nothing) = dimToSection (2 * topX, 2 *
   where
     a = w / 2
     b = h / 2
-    c = cosAngle angle
-    s = sinAngle angle
+    c = A.cos angle
+    s = A.sin angle
     topX = sqrt (a * a * c * c + b * b * s * s)
     topY = sqrt (a * a * s * s + b * b * c * c)
 getEllipseSection rotAngle (EllipseShape w h (Just wedgeAngle)) =
   pointsToSection' $
     (Point 0 0) :|
-      [ rotatePoint rotAngle (ellipsePointAt w h 0)
+      [ rotatePoint rotAngle (ellipsePointAt w h A.zero)
       , rotatePoint rotAngle (ellipsePointAt w h wedgeAngle)
       ]
       ++ [ rotatePoint rotAngle (ellipsePointAt w h a)

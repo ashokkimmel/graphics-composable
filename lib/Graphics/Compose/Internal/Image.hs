@@ -1,5 +1,5 @@
 module Graphics.Compose.Internal.Image where
-import Graphics.Compose.Internal.Picture hiding (rotate)
+import Graphics.Compose.Internal.Picture
 import Graphics.Compose.Internal.Picture.Transform qualified as T
 import qualified Graphics.Compose.Internal.OpenGL.Render as GLRender
 import Graphics.Compose.Internal.OpenGL.Render (displayGL')
@@ -9,6 +9,7 @@ import Data.Foldable1
 import Prelude hiding (maximum, minimum)
 import qualified Data.Text as T
 import GHC.OverloadedLabels (IsLabel (..))
+import qualified Numeric.Geometry.Angle as A
 -- ---------------------------------------------------------------------------
 -- Alignment types
 -- ---------------------------------------------------------------------------
@@ -36,7 +37,7 @@ instance IsLabel "fill" Mode where fromLabel = Fill
 
 -- | Rotate an image clockwise by the given number of degrees.
 rotate :: Float -> Image -> Image
-rotate = T.rotate . degToAngle
+rotate = T.rotateImage . A.fromDeg
 
 -- | Scale an image by independent X and Y factors.
 --
@@ -177,7 +178,7 @@ underlay = overlay . reverse
 circle :: Color -> Float -> Image
 circle color radius = shapeToImage
     (AtomicShape (With NoAntiAlias
-      (NP (WithAngle 0
+      (NP (WithAngle A.zero
         (Ellipse (WithShapeColors (Just color) (Just color)
           (EllipseShape (2 * radius) (2 * radius) Nothing)))))))
 
@@ -186,7 +187,7 @@ ellipse :: Color -> Float -> Float -> Image
 ellipse color width height =
     Image' (Section (Point (-width / 2) (-height / 2)) (Point (width / 2) (height / 2)))
       (AtomicShape (With NoAntiAlias
-        (NP (WithAngle 0
+        (NP (WithAngle A.zero
           (Ellipse (WithShapeColors (Just color) (Just color)
             (EllipseShape width height Nothing)))))))
 
@@ -208,7 +209,7 @@ polygon fillColor outlineColor points =
                 maxX = maximum [x | Point x _ <- nonEmptyPoints]
                 minY = minimum [y | Point _ y <- nonEmptyPoints]
                 maxY = maximum [y | Point _ y <- nonEmptyPoints]
-                pulledPoints = fmap (PulledPoint 0 0 0 0) nonEmptyPoints
+                pulledPoints = fmap (PulledPoint 0 A.zero 0 A.zero) nonEmptyPoints
             in Image' (Section (Point minX minY) (Point maxX maxY))
                      (AtomicShape (With NoAntiAlias
                        (Polygon (ShapeColors { fillColor = Just fillColor, outlineColor = Just outlineColor }) pulledPoints)))
@@ -221,7 +222,7 @@ rectangle fillColor outlineColor width height =
     in Image' (Section (Point 0 0) (Point width height))
              (AtomicShape (With NoAntiAlias
                (Polygon (ShapeColors { fillColor = Just fillColor, outlineColor = Just outlineColor })
-                 (NE.fromList (map (PulledPoint 0 0 0 0) points)))))
+                 (NE.fromList (map (PulledPoint 0 A.zero 0 A.zero) points)))))
 
 -- ---------------------------------------------------------------------------
 -- Cropping
@@ -279,7 +280,7 @@ cropBottom y = cropAll (0, 0, 0, y)
 textWith :: TextInfo -> Color -> Float -> T.Text -> Image
 textWith info color size str =
     shapeToImage (AtomicShape (With NoAntiAlias
-      (NP (WithAngle 0 (Text (WithLineColor color (TextShape str 1.0 size info)))))))
+      (NP (WithAngle A.zero (Text (WithLineColor color (TextShape str 1.0 size info)))))))
 
 -- ---------------------------------------------------------------------------
 -- Instantiation

@@ -1,7 +1,6 @@
 {-# LANGUAGE TemplateHaskell #-}
 {-# LANGUAGE TemplateHaskellQuotes #-}
 module Graphics.Compose.Internal.TH where 
-import Language.Haskell.TH
 -- Should define 
 -- newtype name = name' typeVar deriving (Eq)
 -- pattern name :: (typeOf otherPat) -> name

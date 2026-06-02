@@ -1,13 +1,19 @@
 module Graphics.Compose.Internal.Picture.Geometry 
-    (Angle
-    ,Point(..)
-    ,Vector(Vector',Vector)
-    ,sinAngle,cosAngle,tanAngle
-    ,degToAngle,radToAngle,angToRad,angToDeg
-    ,Translation(Translation,Translation')
-    ,ScaleFactor(ScaleFactor,ScaleFactor')
-    ,scaleVector
+    ( Point(..)
+    , Vector(Vector',Vector)
+    , Translation(Translation,Translation')
+    , ScaleFactor(ScaleFactor,ScaleFactor')
+    , scaleVector
+    , RotateTranslate
+    , RotateScaleTranslate
+    , ScaleTranslate
+    , RotateScale
+    , scale
+    , translate
+    , rotate
     ) where
+import Numeric.Geometry.Angle (Angle)
+import qualified Numeric.Geometry.Angle as A
 -- | A 2-D point.  @Point x y@ — X increases rightward, Y increases upward.
 -- A point differs from a vector in that a point is an absolute position, while a vector is a relative displacement.
 data Point = Point !Float !Float deriving Show
@@ -16,31 +22,7 @@ newtype Vector = Vector' { toPoint :: Point } deriving Show
 pattern Vector :: Float -> Float -> Vector
 pattern Vector x y = Vector' (Point x y)
 {-# COMPLETE Vector #-}
--- | An angle stored internally in radians.
--- Construct with 'degToAngle' or 'radToAngle'.
-newtype Angle = Angle Float
-  deriving (Num, Floating,Fractional,Eq,Ord,Show)
 
-sinAngle, cosAngle, tanAngle :: Angle -> Float
-sinAngle = sin . angToRad
-cosAngle = cos . angToRad
-tanAngle = tan . angToRad
-
--- | Convert degrees to an 'Angle'.
-degToAngle :: Float -> Angle
-degToAngle deg = Angle (deg * pi / 180)
-
--- | Convert radians to an 'Angle'.
-radToAngle :: Float -> Angle
-radToAngle = Angle
-
--- | Extract the radian value from an 'Angle'.
-angToRad :: Angle -> Float
-angToRad (Angle a) = a
-
--- | Convert an 'Angle' to degrees.
-angToDeg :: Angle -> Float
-angToDeg (Angle a) = a * 180 / pi
 
 newtype Translation = Translation' Vector 
 pattern Translation :: Float -> Float -> Translation 
@@ -60,3 +42,18 @@ instance Semigroup ScaleFactor where
   ScaleFactor x1 y1 <> ScaleFactor x2 y2 = ScaleFactor (x1 * x2) (y1 * y2)
 scaleVector :: ScaleFactor -> Vector -> Vector
 scaleVector (ScaleFactor x y) (Vector x' y') = Vector (x * x') (y * y')
+data Transform rotate scale translate = Transform
+  { tRotate :: rotate
+  , tScale :: scale
+  , tTranslate :: translate
+  } deriving Show
+type RotateTranslate = Transform Angle () Translation
+type RotateScaleTranslate = Transform Angle ScaleFactor Translation
+type ScaleTranslate = Transform () ScaleFactor Translation
+type RotateScale = Transform Angle ScaleFactor ()
+scale :: ScaleFactor -> Transform a ScaleFactor b -> Transform a ScaleFactor b
+scale s t = t { tScale = s <> tScale t }
+translate :: Translation -> Transform a b Translation -> Transform a b Translation
+translate tr t = t { tTranslate = tr <> tTranslate t }
+rotate :: Angle -> Transform Angle a b -> Transform Angle a b
+rotate r t = t { tRotate = r A.+ tRotate t }

@@ -22,6 +22,8 @@ library
     ghc-options: -fno-ghci-sandbox
 
     exposed-modules:
+        Numeric.Geometry.Angle 
+        
         Graphics.Compose
         Graphics.Compose.Color
         Graphics.Compose.Translate

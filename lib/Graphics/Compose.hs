@@ -86,7 +86,7 @@ module Graphics.Compose
     ) where
 
 import Graphics.Compose.Internal.Image
-import Graphics.Compose.Internal.Picture hiding (rotate)
+import Graphics.Compose.Internal.Picture
 import Graphics.Compose.Internal.OpenGL.JuicyPixels 
 
 --import Graphics.Compose.Internal.OpenGL.JuicyPixles

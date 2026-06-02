@@ -14,7 +14,6 @@ module Graphics.Compose.Translate
     where 
     
 import Graphics.Compose.Internal.Image qualified as I
-import Graphics.Compose.Internal.Picture.Transform (Rotate)
 import Graphics.Compose.Internal.Picture.Transform qualified as T 
  
 import Graphics.Compose.Internal.Picture.Data qualified as D
@@ -24,7 +23,8 @@ import Graphics.Compose.Color qualified as C
 import Data.Bifunctor
 import Data.Coerce (coerce)
 import Data.Foldable1
-newtype Image = Image (NE.NonEmpty (D.Translated D.Image)) deriving (Semigroup,Rotate)
+import qualified Numeric.Geometry.Angle as A
+newtype Image = Image (NE.NonEmpty (D.Translated D.Image)) deriving (Semigroup)
 
 fromImageT :: Float -> Float -> D.Image -> Image
 fromImageT dx dy img = Image (D.WithTranslate dx dy img NE.:| [])
@@ -44,6 +44,8 @@ overlay = (<>)
 fromImage :: D.Image -> Image
 fromImage img = Image (D.WithTranslate 0 0 img NE.:| [])
 rotate :: Float -> Image -> Image
-rotate = T.rotate . D.degToAngle
+rotate deg (Image ts) =
+    let ang = A.fromDeg deg
+        in Image (fmap (bimap (T.rotateTranslation ang) (T.rotateImage ang)) ts)
 scale :: Float -> Float -> Image -> Image
 scale x y (Image ts) = Image (fmap (bimap @D.With (coerce $ D.mapPoint (*x) (*y)) (I.scale x y)) ts)

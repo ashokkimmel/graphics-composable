@@ -9,10 +9,10 @@
 {-# LANGUAGE GeneralizedNewtypeDeriving #-}
 module Graphics.Compose.Internal.Picture.Data
   (module Graphics.Compose.Internal.Picture.Data
-  , module Graphics.Compose.Internal.Picture.Geometry
+  , module Graphics.Compose.Internal.Picture.Geometry 
   , Shape(runShape,Shape,Overlay,AtomicShape,Translate,Scale,EmptyShape,Crop)
   ) where
-import Graphics.Compose.Internal.Picture.Geometry
+import Graphics.Compose.Internal.Picture.Geometry hiding (scale,translate,rotate)
 import Data.Bifunctor
 import Data.Functor (($>))
 import Data.List.NonEmpty (NonEmpty)
@@ -22,6 +22,8 @@ import Graphics.Rendering.OpenGL (Color4)
 import Graphics.Rendering.OpenGL qualified as GL
 import Data.Text (Text)
 import Graphics.Text.TrueType (Font)
+import Numeric.Geometry.Angle qualified as A 
+import Numeric.Geometry.Angle (Angle)
 
 -- | RGBA colour with each channel in the range @[0, 1]@.
 -- Construct values with 'RGBA01', 'RGB255', etc. from "Graphics.Compose.Color".
@@ -298,5 +300,5 @@ sectionWidth (Section (Point x1 _) (Point x2 _)) = abs (x2 - x1)
 
 rotatePoint :: Angle -> Point -> Point
 rotatePoint angle (Point x y) =
-  Point (x * cosAngle angle - y * sinAngle angle)
-        (x * sinAngle angle + y * cosAngle angle)
+  Point (x * A.cos angle - y * A.sin angle)
+        (x * A.sin angle + y * A.cos angle)
