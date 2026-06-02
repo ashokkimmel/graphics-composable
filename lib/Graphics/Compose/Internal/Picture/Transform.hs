@@ -65,9 +65,9 @@ instance Rotate CurveSegment where
 instance Rotate Image where 
   rotate angle (Image _ shape) = shapeToImage $ rotate angle shape
 scaleImage :: ScaleFactor -> Image -> Image
-scaleImage sc (Image sect shape) = Image (scaleSection sc sect) (Scale $ With sc shape)
+scaleImage sc (Image sect shape) = Image' (scaleSection sc sect) (Scale $ With sc shape)
 translateImage :: Translation -> Image -> Image
-translateImage (Translation dx dy) (Image sect shape) = Image
+translateImage (Translation dx dy) (Image sect shape) = Image'
  (translateSection (Translation dx dy) sect) 
  (Translate $ WithTranslate dx dy shape)
 -- So as not to exceed bounds or distort aspect ratio, we scale the image to fit within the target dimensions.

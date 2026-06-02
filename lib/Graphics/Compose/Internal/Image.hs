@@ -1,20 +1,14 @@
 module Graphics.Compose.Internal.Image where
 import Graphics.Compose.Internal.Picture hiding (rotate)
 import Graphics.Compose.Internal.Picture.Transform qualified as T
-import qualified Graphics.Gloss as Gloss
 import qualified Graphics.Compose.Internal.OpenGL.Render as GLRender
 import Graphics.Compose.Internal.OpenGL.Render (displayGL')
 import Graphics.Compose.Internal.OpenGL.State qualified as RS
-import qualified Graphics.Compose.Internal.JuicyPixels.Render as JPRender
 import qualified Data.List.NonEmpty as NE
 import Data.Foldable1
 import Prelude hiding (maximum, minimum)
 import qualified Data.Text as T
-import Codec.Picture qualified as JP
-import qualified Data.Vector.Storable as VS
-import Foreign (mallocForeignPtrBytes, withForeignPtr, copyBytes)
-import Graphics.Gloss.Data.Bitmap (bitmapDataOfForeignPtr, BitmapFormat (..), PixelFormat (..), RowOrder (..))
-
+import GHC.OverloadedLabels (IsLabel (..))
 -- ---------------------------------------------------------------------------
 -- Alignment types
 -- ---------------------------------------------------------------------------
@@ -22,13 +16,19 @@ import Graphics.Gloss.Data.Bitmap (bitmapDataOfForeignPtr, BitmapFormat (..), Pi
 -- | Horizontal anchor used by alignment combinators.
 data HorizontalAlignment = LeftAlign | CenterAlign | RightAlign
   deriving (Eq, Show, Enum)
-
+instance IsLabel "left" HorizontalAlignment where fromLabel = LeftAlign
+instance IsLabel "center" HorizontalAlignment where fromLabel = CenterAlign
+instance IsLabel "right" HorizontalAlignment where fromLabel = RightAlign
 -- | Vertical anchor used by alignment combinators.
 data VerticalAlignment = BottomAlign | MiddleAlign | TopAlign
   deriving (Eq, Show, Enum)
-
+instance IsLabel "bottom" VerticalAlignment where fromLabel = BottomAlign
+instance IsLabel "middle" VerticalAlignment where fromLabel = MiddleAlign
+instance IsLabel "top" VerticalAlignment where fromLabel = TopAlign
 -- | Whether a primitive is drawn as a filled shape or an outline only.
 data Mode = Outline | Fill deriving (Eq, Show, Enum)
+instance IsLabel "outline" Mode where fromLabel = Outline
+instance IsLabel "fill" Mode where fromLabel = Fill
 
 -- ---------------------------------------------------------------------------
 -- Transforms
@@ -66,19 +66,6 @@ getAlignment (ha, va) Section{bottomLeft=(Point left bottom), topRight=(Point ri
 -- Display
 -- ---------------------------------------------------------------------------
 
--- | Open a Gloss window and display a static image.
-display :: Gloss.Display -> Gloss.Color -> Image -> IO ()
-display x c = Gloss.display x c . toPictureImage
-
--- | Like 'display', but scales the image to fill a named window.
---
--- @displayFull (title, (w,h), (x,y)) bg img@ opens a @w×h@ window at
--- screen position @(x, y)@ and scales @img@ to fit.
-displayFull :: (String, (Int, Int), (Int, Int)) -> Gloss.Color -> Image -> IO ()
-displayFull (title, (w, h), (x, y)) c =
-    display windowOf c . scaleImageTo (fromIntegral w) (fromIntegral h)
-  where
-    windowOf = Gloss.InWindow title (w, h) (x, y)
 
 -- | Open a hardware-accelerated OpenGL window of the given size.
 --
@@ -139,6 +126,11 @@ aboveAlign = flip alignImages (BottomAlign, TopAlign) . duplicateTuple
 besideAlign :: VerticalAlignment -> [Image] -> Image
 besideAlign = alignImages (RightAlign, LeftAlign) . duplicateTuple
 
+gridAlign :: HorizontalAlignment -> VerticalAlignment -> [[Image]] -> Image
+gridAlign ha va = aboveAlign ha . map (besideAlign va)
+
+grid :: [[Image]] -> Image
+grid = gridAlign CenterAlign MiddleAlign
 -- | Place two images one above the other, centre-aligned.
 --
 -- @above top bottom@
@@ -186,23 +178,22 @@ circle :: Color -> Float -> Image
 circle color radius = shapeToImage
     (AtomicShape (With NoAntiAlias
       (NP (WithAngle 0
-        (Ellipse (WithShapeColors color color
-          (WithThickness Nothing (EllipseShape (2 * radius) (2 * radius) Nothing))))))))
+        (Ellipse (WithShapeColors (Just color) (Just color)
+          (EllipseShape (2 * radius) (2 * radius) Nothing)))))))
 
 -- | An axis-aligned ellipse with the given colour, width, and height.
 ellipse :: Color -> Float -> Float -> Image
 ellipse color width height =
-    Image (Section (Point (-width / 2) (-height / 2)) (Point (width / 2) (height / 2)))
+    Image' (Section (Point (-width / 2) (-height / 2)) (Point (width / 2) (height / 2)))
       (AtomicShape (With NoAntiAlias
         (NP (WithAngle 0
-          (Ellipse (WithShapeColors color color
-            (WithThickness Nothing (EllipseShape width height Nothing))))))))
+          (Ellipse (WithShapeColors (Just color) (Just color)
+            (EllipseShape width height Nothing)))))))
 
 -- | A straight line segment between two points.
 line :: Color -> Vector -> Image
 line color (Vector x y) = shapeToImage (AtomicShape (With NoAntiAlias $
   Line color (Point 0 0) (Point x y)))
-
 -- | A filled polygon.  Vertices are given in any order; the fill colour
 -- is applied inside and the outline colour to the perimeter.
 --
@@ -210,8 +201,7 @@ line color (Vector x y) = shapeToImage (AtomicShape (With NoAntiAlias $
 polygon :: Color -> Color -> [Point] -> Image
 polygon fillColor outlineColor points =
     case points of
-        [] -> Image (Section (Point 0 0) (Point 0 0))
-                    (AtomicShape (With NoAntiAlias (Line fillColor (Point 0 0) (Point 0 0))))
+        [] -> blank
         (p : ps) ->
             let nonEmptyPoints = p NE.:| ps
                 minX = minimum [x | Point x _ <- nonEmptyPoints]
@@ -219,18 +209,18 @@ polygon fillColor outlineColor points =
                 minY = minimum [y | Point _ y <- nonEmptyPoints]
                 maxY = maximum [y | Point _ y <- nonEmptyPoints]
                 pulledPoints = fmap (PulledPoint 0 0 0 0) nonEmptyPoints
-            in Image (Section (Point minX minY) (Point maxX maxY))
+            in Image' (Section (Point minX minY) (Point maxX maxY))
                      (AtomicShape (With NoAntiAlias
-                       (Polygon (ShapeColors fillColor outlineColor) pulledPoints)))
+                       (Polygon (ShapeColors { fillColor = Just fillColor, outlineColor = Just outlineColor }) pulledPoints)))
 
 -- | An axis-aligned rectangle with the given fill colour, outline colour,
 -- width, and height.  The bounding box origin is at the bottom-left corner.
 rectangle :: Color -> Color -> Float -> Float -> Image
 rectangle fillColor outlineColor width height =
     let points = [Point 0 0, Point width 0, Point width height, Point 0 height]
-    in Image (Section (Point 0 0) (Point width height))
+    in Image' (Section (Point 0 0) (Point width height))
              (AtomicShape (With NoAntiAlias
-               (Polygon (ShapeColors fillColor outlineColor)
+               (Polygon (ShapeColors { fillColor = Just fillColor, outlineColor = Just outlineColor })
                  (NE.fromList (map (PulledPoint 0 0 0 0) points)))))
 
 -- ---------------------------------------------------------------------------
@@ -240,7 +230,7 @@ rectangle fillColor outlineColor width height =
 -- | Crop an image to a convex polygon (given in shape-local coordinates).
 -- Pixels outside the polygon become transparent.
 crop' :: NE.NonEmpty Point -> Image -> Image
-crop' points (Image _ shape) = Image (foldMap1 pointToSection points) (Crop points shape)
+crop' points = useTransformation . CropF points
 
 -- | Like 'crop'', but the polygon vertices are interpreted relative to
 -- the /centre/ of the image's bounding box rather than its origin.
@@ -283,8 +273,6 @@ cropBottom y = cropAll (0, 0, 0, y)
 -- The point size is measured in pixels at 72 DPI (1 pt = 1 px).
 -- The bounding box is computed from actual font metrics, so 'above',
 -- 'beside', and 'overlay' all align correctly.
-text :: Color -> Float -> T.Text -> Image
-text = textWith defaultTextInfo
 
 -- | Like 'text' but with explicit 'TextInfo' for font styling
 -- (weight, style, underline, font family).
@@ -302,25 +290,3 @@ textWith info color size str =
 -- atomic 'Bitmap' shape rather than a deep drawing-command tree.
 --
 -- Resolution is one pixel per coordinate unit.
-instantiate :: Image -> IO Image
-instantiate img@(Image sect _) = do
-    let w    = max 1 (round (sectionWidth  sect))
-        h    = max 1 (round (sectionHeight sect))
-        imgW = sectionWidth  sect
-        imgH = sectionHeight sect
-        xs   = imgW / fromIntegral w
-        ys   = imgH / fromIntegral h
-        jpImg = JPRender.renderImage w h (RGBA01 0 0 0 0) img
-        vec  = JP.imageData jpImg
-        n    = VS.length vec
-    fptr <- mallocForeignPtrBytes n
-    withForeignPtr fptr $ \dst ->
-        VS.unsafeWith vec $ \src ->
-            copyBytes dst src n
-    let fmt     = BitmapFormat { rowOrder = TopToBottom, pixelFormat = PxRGBA }
-        bmpData = bitmapDataOfForeignPtr w h fmt fptr False
-        Vector cx cy = sectionCenter sect
-        bmpShape = Translate (WithTranslate cx cy
-                     (AtomicShape (With NoAntiAlias
-                       (NP (WithAngle 0 (Bitmap (WithScale xs ys bmpData)))))))
-    pure $ Image sect bmpShape

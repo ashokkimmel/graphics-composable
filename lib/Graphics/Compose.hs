@@ -34,20 +34,21 @@
 module Graphics.Compose
      -- * Core types
     ( Image
+    , Color
     , Point(..)
     , Section(..)
-      -- * Display
-    , display
-    , displayFull
     , displayGL
     , displayGLFull
     , renderToJPImage
       -- * Layout
+    , textWith 
       -- ** Stacking
     , overlay
     , overlayAlign
     , underlay
     , underlayAlign
+    , grid
+    , gridAlign
       -- ** Vertical
     , above
     , aboveAlign
@@ -73,9 +74,6 @@ module Graphics.Compose
     , line
     , polygon
     , rectangle
-    , Graphics.Compose.Internal.Image.text
-      -- * Instantiation
-    , instantiate
       -- * Dimensions
     , imageHeight
     , imageWidth

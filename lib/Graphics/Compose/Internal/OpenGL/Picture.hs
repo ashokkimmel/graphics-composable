@@ -63,17 +63,22 @@ renderShape state f shape' = do
 drawAtomicShape :: IORef [Texture] -> AtomicShape -> IO ()
 drawAtomicShape ref atomicShape = do
   case atomicShape of
-    Polygon (ShapeColors fillColor outlineColor) points -> do
+    Polygon (ShapeColors fill outline) points -> do
       let pointList = NE.toList points
           glossPoints = [GL.Vertex2 x y | PulledPoint _ _ _ _ (Point x y) <- pointList]
       -- Draw filled polygon
-      let (GL.Color4 r g b a) = fillColor
-      GL.color (GL.Color4 r g b a :: GL.Color4 GL.GLfloat)
-      GL.renderPrimitive GL.Polygon $ mapM_ GL.vertex glossPoints
+      case fill of 
+        Just fillColor -> do
+          GL.color fillColor
+          GL.renderPrimitive GL.Polygon $ mapM_ GL.vertex glossPoints
+        Nothing -> return ()
       -- Draw outline
-      let (GL.Color4 r' g' b' a') = outlineColor
-      GL.color (GL.Color4 r' g' b' a' :: GL.Color4 GL.GLfloat)
-      GL.renderPrimitive GL.LineLoop $ mapM_ GL.vertex glossPoints
+      case outline of 
+        Just outlineColor -> do
+          GL.color outlineColor
+          GL.lineWidth $= 1
+          GL.renderPrimitive GL.LineLoop $ mapM_ GL.vertex glossPoints
+        Nothing -> return ()
     Line color (Point x1 y1) (Point x2 y2) -> do
       let (GL.Color4 r g b a) = color
       GL.color (GL.Color4 r g b a :: GL.Color4 GL.GLfloat)
@@ -92,39 +97,44 @@ drawAtomicShape ref atomicShape = do
         drawNPAtomicShape ref a
 
 drawNPAtomicShape :: IORef [Texture] -> NPAtomicShape -> IO ()
-drawNPAtomicShape _ (Ellipse (WithShapeColors filled _ (WithThickness _ (EllipseShape w h Nothing)))) = do
+drawNPAtomicShape x (Ellipse (WithShapeColors filled outline (EllipseShape w h Nothing))) = 
+  drawNPAtomicShape x (Ellipse (WithShapeColors filled outline (EllipseShape w h (Just (radToAngle (2 * pi))))))
+drawNPAtomicShape _ (Ellipse (WithShapeColors filled outline  (EllipseShape w h (Just wedgeAngle)))) = do
   GL.preservingMatrix $ do
     GL.scale 1 (h / w) 1
-    let (GL.Color4 r g b a) = filled
-    GL.color (GL.Color4 r g b a :: GL.Color4 GL.GLfloat)
-    GL.renderPrimitive GL.Polygon $ do
-      let n = 100
-      mapM_ (\i -> let angle = 2 * pi * fromIntegral i / fromIntegral n in GL.vertex (GL.Vertex2 (w / 2 * cos angle) (w / 2 * sin angle))) [0 :: Int .. n - 1]
-drawNPAtomicShape _ (Ellipse (WithShapeColors filled outline (WithThickness mfloat (EllipseShape w h (Just wedgeAngle))))) = do
-  GL.preservingMatrix $ do
-    GL.scale 1 (h / w) 1
-    let (GL.Color4 r1 g1 b1 a1) = filled
-    let (GL.Color4 r2 g2 b2 a2) = outline
-    GL.color (GL.Color4 r1 g1 b1 a1 :: GL.Color4 GL.GLfloat)
-    let n = 100
-    GL.renderPrimitive GL.Triangles $ do
-      mapM_
-        ( \i ->
-            let angle1 = wedgeAngle * fromIntegral i / fromIntegral n
-                angle2 = wedgeAngle * fromIntegral (i + 1) / fromIntegral n
-             in do
-                  GL.vertex (GL.Vertex2 (0 :: Float) 0)
-                  GL.vertex (GL.Vertex2 (w / 2 * cos angle1) (w / 2 * sin angle1))
-                  GL.vertex (GL.Vertex2 (w / 2 * cos angle2) (w / 2 * sin angle2))
-        )
-        [0 .. n - 1 :: Int]
-    GL.color (GL.Color4 r2 g2 b2 a2 :: GL.Color4 GL.GLfloat)
-    GL.lineWidth $= maybe 1 id mfloat
-    GL.renderPrimitive GL.LineStrip $ do
-      mapM_ (\i -> let angle = wedgeAngle * fromIntegral i / fromIntegral n in GL.vertex (GL.Vertex2 (w / 2 * cos angle) (w / 2 * sin angle))) [0 .. n]
-drawNPAtomicShape ref (Text (WithLineColor color (TextShape text yScale size _))) = do
+    let n = round $ angToDeg wedgeAngle :: Int  -- Higher tessellation for smoother circles
+        fullCircle = radToAngle (2 * pi)
+    case filled of 
+      Just filledColor -> do 
+        GL.color filledColor
+        if wedgeAngle >= fullCircle - radToAngle 0.0001
+          then GL.renderPrimitive GL.Polygon $ do
+                 mapM_
+                   (\i ->
+                     let angle = wedgeAngle * fromIntegral i / fromIntegral n
+                      in GL.vertex (GL.Vertex2 (w / 2 * cosAngle angle) (w / 2 * sinAngle angle))
+                   )
+                   [0 .. n]
+          else GL.renderPrimitive GL.TriangleFan $ do
+                 GL.vertex (GL.Vertex2 (0 :: Float) 0)
+                 mapM_
+                   (\i ->
+                     let angle = wedgeAngle * fromIntegral i / fromIntegral n
+                      in GL.vertex (GL.Vertex2 (w / 2 * cosAngle angle) (w / 2 * sinAngle angle))
+                   )
+                   [0 .. n]
+      Nothing -> return ()
+    case outline of
+      Just outlineColor -> do
+        GL.color outlineColor
+        GL.lineWidth $= 1
+        GL.renderPrimitive GL.LineStrip $ do
+          mapM_ (\i -> let angle = wedgeAngle * fromIntegral i / fromIntegral n in GL.vertex (GL.Vertex2 (w / 2 * cosAngle angle) (w / 2 * sinAngle angle))) [0 .. n]
+      Nothing -> return ()
+  
+drawNPAtomicShape ref (Text (WithLineColor color ts)) = do
   -- Rasterise the text into an RGBA image and draw it as a bitmap texture.
-  (bmpData, (w, h)) <- renderTextToTexture color size text
+  (bmpData, (w, h)) <- renderTextToTexture color ts
 
   -- Reuse the bitmap drawing path: load texture and draw textured polygon
   let eps = 0.001 :: Float
@@ -150,8 +160,8 @@ drawNPAtomicShape ref (Text (WithLineColor color (TextShape text yScale size _))
   GL.preservingMatrix $ do
     -- Offset by the section center so the bounding-box bottom-left aligns
     -- with the shape-space origin, matching the JuicyPixels backend.
-    GL.translate (GL.Vector3 (fromIntegral w / 2) (fromIntegral h / 2 * yScale) 0)
-    GL.scale (1 :: GL.GLfloat) (yScale :: GL.GLfloat) (1 :: GL.GLfloat)
+    GL.translate (GL.Vector3 (fromIntegral w / 2) (fromIntegral h / 2 * yScale ts) 0)
+    GL.scale (1 :: GL.GLfloat) (yScale ts :: GL.GLfloat) (1 :: GL.GLfloat)
     GL.renderPrimitive GL.Polygon $
       forM_ (bitmapPath (fromIntegral w) (fromIntegral h) `zip` rowInfo) $
         \((polygonCoordX, polygonCoordY), (textureCoordX, textureCoordY)) -> do

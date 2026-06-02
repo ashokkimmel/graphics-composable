@@ -29,9 +29,8 @@ import Data.Foldable1 (foldMap1)
 import Data.List.NonEmpty (NonEmpty, data (:|))
 import Data.Text qualified as T
 import Graphics.Compose.Internal.Picture.Data
-import Graphics.Compose.Internal.JuicyPixels.Font (textBoundingBox)
 import Graphics.Gloss.Data.Bitmap ( BitmapData, bitmapSize )
-import Graphics.Text.TrueType (BoundingBox(..))
+import Graphics.Text.TrueType (BoundingBox(..), stringBoundingBox, PointSize (PointSize))
 import qualified Data.List.NonEmpty as NE
 
 pointsToSection :: Point -> Point -> Section
@@ -61,7 +60,7 @@ getAtomicSection (Curve _ curveSegment) = getCurveSegmentSection curveSegment
 getAtomicSection (NP npAtomicShape) = uncurryWith getNPAtomicSection npAtomicShape
 
 getNPAtomicSection :: Angle -> NPAtomicShape -> Section
-getNPAtomicSection angle (Ellipse a)         = getEllipseSection angle $ extract $ extract a
+getNPAtomicSection angle (Ellipse a)         = getEllipseSection angle $ extract a
 getNPAtomicSection angle (Text a)            = rotateSection angle $ getTextSection $ extract a
 getNPAtomicSection angle (Bitmap bitmapData) = rotateSection angle $ uncurryWith scaleSection $ getBitmapSection <$> bitmapData
 getBitmapSection :: BitmapData -> Section
@@ -69,12 +68,8 @@ getBitmapSection bitmapData = dimToSection $ bimap fromIntegral fromIntegral $ b
 
 getTextSection :: TextShape -> Section
 getTextSection (TextShape txt _yScl sz (TextInfo font _ _ _)) =
-  let bb = textBoundingBox sz font (T.unpack txt)
-      -- Rasterific's advance computation exceeds fontyfruity's ink bounding
-      -- box (they compute glyph advances differently for the same font).
-      -- Add a proportional right margin so the last glyph is not clipped.
-      margin = max 8 ((_xMax bb - _xMin bb) * 0.6)
-  in pointsToSection (Point (_xMin bb) (_yMin bb)) (Point (_xMax bb + margin) (_yMax bb))
+  let bb = stringBoundingBox font 96 (PointSize sz) (T.unpack txt)
+  in pointsToSection (Point (_xMin bb) (_yMin bb)) (Point (_xMax bb) (_yMax bb))
 
 controlPointFromPull :: Point -> Float -> Angle -> Point
 controlPointFromPull (Point px py) pull angle =
@@ -122,25 +117,18 @@ translateSection (Translation x y) = mapSection $ mapXY (+ x) (+ y)
 scaleSection :: ScaleFactor -> Section -> Section
 scaleSection (ScaleFactor x y) = mapSection $ mapXY (* x) (* y)
 
-ellipsePointAt :: Float -> Float -> Float -> Point
-ellipsePointAt w h paramAngle =
-  let rad = paramAngle * pi / 180
+ellipsePointAt :: Float -> Float -> Angle -> Point
+ellipsePointAt w h angle =
+  let rad = angToRad angle
   in Point ((w / 2) * cos rad) ((h / 2) * sin rad)
 
-normalizeDeg :: Float -> Float
-normalizeDeg deg = deg - fromIntegral (floor (deg / 360 :: Float) :: Int) * 360
-
-angleInWedge :: Float -> Float -> Bool
-angleInWedge paramAngle wedgeAngle = normalizeDeg paramAngle <= wedgeAngle
-
-extremaAngles :: Angle -> [Float]
+extremaAngles :: Angle -> [Angle]
 extremaAngles theta =
   let t = angToRad theta
-      rad2deg r = r * 180 / pi
-  in [ rad2deg (atan2 1 0 - t)
-     , rad2deg (atan2 (-1) 0 - t)
-     , rad2deg (atan2 (-1) 0 - t)
-     , rad2deg (atan2 1 0 - t)
+  in [ radToAngle (atan2 1 0 - t)
+     , radToAngle (atan2 (-1) 0 - t)
+     , radToAngle (atan2 (-1) 0 - t)
+     , radToAngle (atan2 1 0 - t)
      ]
 
 getEllipseSection :: Angle -> EllipseShape -> Section
@@ -160,7 +148,7 @@ getEllipseSection rotAngle (EllipseShape w h (Just wedgeAngle)) =
       ]
       ++ [ rotatePoint rotAngle (ellipsePointAt w h a)
          | a <- extremaAngles rotAngle
-         , angleInWedge a wedgeAngle
+         , a <= wedgeAngle
          ]
 
 minSection :: Section -> Section -> Section
@@ -177,7 +165,7 @@ subPoints :: Point -> Point -> Vector
 subPoints (Point x1 y1) (Point x2 y2) = Vector (x1 - x2) (y1 - y2)
 
 shapeToImage :: Shape -> Image 
-shapeToImage shape = Image (getShapeSection shape) shape
+shapeToImage shape = Image' (getShapeSection shape) shape
 
 imageHeight :: Image -> Float
 imageHeight = sectionHeight . getSection
@@ -192,4 +180,4 @@ getTransformedSection (ScaleF (With sc sect)) = scaleSection sc sect
 getTransformedSection (CropF points sect) = minSection (pointsToSection' points) sect
 getTransformedSection (EmptyShapeF (Point w h)) = dimToSection (w, h)
 useTransformation :: ShapeF Image -> Image 
-useTransformation img = Image { boundingBox = getTransformedSection (getSection <$> img), shape = Shape $ fmap shape img }
+useTransformation img = Image' { boundingBox = getTransformedSection (getSection <$> img), shape = Shape $ fmap shape img }

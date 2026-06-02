@@ -4,9 +4,9 @@ module Graphics.Compose.Internal.OpenGL.Render where
 -- we'll still use some gloss functionality for now, and we might not implement every feature of our picture type
 -- but this is a good start.
 -- Every step, stuff should work
-
+import Data.Function (fix)
 import Control.Exception (finally)
-import Control.Monad (unless, when, forever)
+import Control.Monad (unless, when)
 import Graphics.Compose.Internal.OpenGL.Picture (renderImage)
 import Graphics.Compose.Internal.OpenGL.State qualified as RS
 import Graphics.Compose.Internal.Picture
@@ -14,12 +14,16 @@ import Graphics.Rendering.OpenGL (($=))
 import Graphics.Rendering.OpenGL qualified as GL
 import Graphics.UI.GLFW (Key (..), KeyState (..), WindowHint (..))
 import Graphics.UI.GLFW qualified as GLFW
-
-import Control.Concurrent (threadDelay)
+import Control.Concurrent (isCurrentThreadBound)
 import Data.IORef
 
 -- | Create a temporary GLFW window/context, render the picture using
 -- the library's OpenGL renderer, then destroy the window.
+{-# INLINABLE whileM #-}
+whileM :: Monad m => m Bool -> m ()
+whileM act = do
+    b <- act
+    when b $ whileM act
 displayGL' ::
   -- | Window width and height.
   (Int, Int) ->
@@ -43,7 +47,9 @@ displayGL' (w, h) colorClear state scale picture = do
         GLFW.defaultWindowHints
         GLFW.windowHint (WindowHint'Resizable True)
         GLFW.windowHint (WindowHint'DoubleBuffer True)
-
+        -- 5 secionds should be more than enough to create a window.
+        bound <- isCurrentThreadBound
+        unless bound $ fail "Current thread must be bound to create a GLFW window"
         maybeWindow <- GLFW.createWindow w h "Compose Window" Nothing Nothing
         win <- maybe (fail "Failed to create GLFW window") return maybeWindow
         flip finally (GLFW.destroyWindow win) $ do
@@ -62,13 +68,14 @@ displayGL' (w, h) colorClear state scale picture = do
                     displayPicture (winW, winH) colorClear state scale picture
                     GLFW.swapBuffers win
 
-            forever $ do
-                threadDelay 1000000 -- Sleep briefly to avoid maxing out the CPU
-                shouldClose <- GLFW.windowShouldClose win
-                unless shouldClose $ do
-                    render
-                    GLFW.pollEvents
-
+            fix $ \loop -> do
+                  -- threadDelay 1000000 -- 1 second
+                  shouldClose <- GLFW.windowShouldClose win
+                  unless shouldClose $ do
+                      render
+                      GLFW.pollEvents
+                      loop
+            
 withModelview ::
   -- | Width and height of window.
   (Int, Int) ->

@@ -8,33 +8,9 @@
 {-# LANGUAGE DeriveTraversable #-}
 {-# LANGUAGE GeneralizedNewtypeDeriving #-}
 module Graphics.Compose.Internal.Picture.Data
-  ( Color
-  , ShapeColors(..)
-  , toGlossColor, fromGlossColor
-  , AntiAlias(..)
-  , Tag(..)
-  , type Translate', type Scale', type Thickness'
-  , Vector(..), Translation, ScaleFactor, Thickness
-  , pattern Translation, pattern ScaleFactor, pattern Thickness
-  , WithThickness, WithShapeColors, WithLineColor, Angled, Scaled, Translated, WithAntiAlias
-  , With(..)
-  , hyloShape
-  , pattern WithAngle, pattern WithScale, pattern WithAntiAlias, pattern WithTranslate
-  , pattern WithShapeColors, pattern WithThickness, pattern WithLineColor, pattern With_
-  , Section(..)
-  , ShapeF(..)
-  , TupleLike(..), put, uncurryWith, lensTuple
-  , maxPoint, minPoint,addPoints,rotatePoint
-  , Image(..), combineImage
-  , Shape(runShape,Shape,Overlay,AtomicShape,Translate,Scale,EmptyShape,Crop), mapShape, mapShape'
-  , PulledPoint(..), Point(..), CurveSegment(..)
-  , Angle
-  , sinAngle, cosAngle, tanAngle
-  , degToAngle, radToAngle, angToRad, angToDeg
-  , AtomicShape(..), EllipseShape(..)
-  , FontWeight(..), FontStyle(..), TextInfo(..), defaultTextInfo
-  , TextShape(..), NPAtomicShape(..)
-  , sectionHeight, sectionWidth,mapPoint
+  (module Graphics.Compose.Internal.Picture.Data
+  , module Graphics.Compose.Internal.Picture.Geometry
+  , Shape(runShape,Shape,Overlay,AtomicShape,Translate,Scale,EmptyShape,Crop)
   ) where
 import Graphics.Compose.Internal.Picture.Geometry
 import Data.Bifunctor
@@ -46,7 +22,6 @@ import Graphics.Rendering.OpenGL (Color4)
 import Graphics.Rendering.OpenGL qualified as GL
 import Data.Text (Text)
 import Graphics.Text.TrueType (Font)
-import Graphics.Compose.Internal.JuicyPixels.Font (defaultFont)
 
 -- | RGBA colour with each channel in the range @[0, 1]@.
 -- Construct values with 'RGBA01', 'RGB255', etc. from "Graphics.Compose.Color".
@@ -54,8 +29,8 @@ type Color = Color4 Float
 
 -- | The two colours needed to draw a filled shape with an outline.
 data ShapeColors = ShapeColors
-  { fillColor    :: Color  -- ^ Interior fill colour.
-  , outlineColor :: Color  -- ^ Perimeter / stroke colour.
+  { fillColor    :: Maybe Color  -- ^ Interior fill colour.
+  , outlineColor :: Maybe Color  -- ^ Perimeter / stroke colour.
   } deriving Show
 
 -- | Convert to a Gloss 'Gloss.Color'.
@@ -74,33 +49,23 @@ newtype Tag a b = Tag { unTag :: b }
 instance Bifunctor Tag where
   bimap _ g (Tag b) = Tag (g b)
 
-type data Translate'
-type data Scale'
+type Scaled = With ScaleFactor
+type Translated = With Translation
+
+
+type Thickness = Tag Thickness' (Maybe Float)
 type data Thickness'
 
-type Translation = Tag Translate' Vector
-type ScaleFactor = Tag Scale' Vector
-type Thickness = Tag Thickness' (Maybe Float)
-
-pattern Translation :: Float -> Float -> Translation
-pattern Translation x y = Tag (Vector x y)
-
-pattern ScaleFactor :: Float -> Float -> ScaleFactor
-pattern ScaleFactor x y = Tag (Vector x y)
 
 pattern Thickness :: Maybe Float -> Thickness
 pattern Thickness t = Tag t
 
-{-# COMPLETE Translation #-}
-{-# COMPLETE ScaleFactor #-}
 {-# COMPLETE Thickness #-}
 
 type WithThickness = With Thickness
 type WithShapeColors = With ShapeColors
 type WithLineColor = With Color
 type Angled = With Angle
-type Scaled = With ScaleFactor
-type Translated = With Translation
 type WithAntiAlias = With AntiAlias
 
 data With a b = With
@@ -124,7 +89,7 @@ pattern WithAntiAlias a b = With a b
 pattern WithTranslate :: Float -> Float -> b -> Translated b
 pattern WithTranslate x y z = With (Translation x y) z
 
-pattern WithShapeColors :: Color -> Color -> b -> WithShapeColors b
+pattern WithShapeColors :: Maybe Color -> Maybe Color -> b -> WithShapeColors b
 pattern WithShapeColors fill outline shape = With (ShapeColors fill outline) shape
 
 pattern WithThickness :: Maybe Float -> b -> WithThickness b
@@ -189,14 +154,16 @@ instance Semigroup Section where
 
 -- | A renderable picture together with its axis-aligned bounding box.
 -- The bounding box drives all layout combinators (@above@, @beside@, etc.).
-data Image = Image
+data Image = Image'
   { boundingBox :: Section  -- ^ Tight bounding box of the image content.
   , shape       :: Shape
   } deriving Show
-
+pattern Image :: Section -> Shape -> Image
+pattern Image s sh <- Image' s sh
+{-# COMPLETE Image #-}
 -- | Overlay two images, taking the union of their bounding boxes.
 combineImage :: Image -> Image -> Image
-combineImage (Image s1 sh1) (Image s2 sh2) = Image (s1 <> s2) (Overlay sh1 sh2)
+combineImage (Image s1 sh1) (Image s2 sh2) = Image' (s1 <> s2) (Overlay sh1 sh2)
 
 -- | The tree of drawing commands that make up an image.
 data ShapeF a
@@ -216,7 +183,8 @@ pattern AtomicShape s = Shape (AtomicShapeF s)
 pattern Overlay :: Shape -> Shape -> Shape
 pattern Overlay s1 s2 = Shape (OverlayF s1 s2)
 pattern Translate :: Translated Shape -> Shape
-pattern Translate s = Shape (TranslateF s)
+pattern Translate s <- Shape (TranslateF s) where 
+  Translate s = Shape (TranslateF s)
 pattern Scale :: Scaled Shape -> Shape
 pattern Scale s = Shape (ScaleF s)
 pattern EmptyShape :: Point -> Shape
@@ -292,7 +260,7 @@ data AtomicShape
 data EllipseShape = EllipseShape
   { width  :: Float        -- ^ Total width (diameter on X axis).
   , height :: Float        -- ^ Total height (diameter on Y axis).
-  , wedge  :: Maybe Float  -- ^ If @Just angle@, draw only the sector from 0 to @angle@ radians.
+  , wedge  :: Maybe Angle  -- ^ If @Just angle@, draw only the sector from 0 to @angle@ radians.
   } deriving Show
 
 -- | Font weight variants for 'TextInfo'.
@@ -302,22 +270,13 @@ data FontWeight = Regular | Bold   deriving (Show, Eq, Ord)
 data FontStyle  = Normal  | Italic deriving (Show, Eq, Ord)
 
 -- | Font styling metadata attached to a 'TextShape'.
--- Use 'defaultTextInfo' and override individual fields as needed.
 data TextInfo = TextInfo
-  { fontOf     :: Font  -- ^ Font family name.
+  { fontOf     :: Font  -- ^ Font family.
   , fontWeight :: FontWeight    -- ^ Regular or Bold.
   , fontStyle  :: FontStyle     -- ^ Normal or Italic.
   , underline  :: Bool          -- ^ Draw an underline rule.
   } deriving (Show)
 
--- | Default text styling: bundled font, regular weight, normal style, no underline.
-defaultTextInfo :: TextInfo
-defaultTextInfo = TextInfo
-  { fontOf     = defaultFont 
-  , fontWeight = Regular
-  , fontStyle  = Normal
-  , underline  = False
-  }
 
 data TextShape = TextShape
   { text :: Text
@@ -327,7 +286,7 @@ data TextShape = TextShape
   } deriving Show
 
 data NPAtomicShape
-  = Ellipse (WithShapeColors (WithThickness EllipseShape))
+  = Ellipse (WithShapeColors EllipseShape)
   | Text (WithLineColor TextShape)
   | Bitmap (Scaled BitmapData) deriving Show
 

@@ -2,9 +2,8 @@
 -- This module exists as a separate compilation unit so its definitions
 -- are available to Template Haskell splices in Font.hs without violating
 -- GHC's stage restriction.
-module Graphics.Compose.Internal.JuicyPixels.FontTH
-  ( loadSystemFont
-  ) where
+module Graphics.Compose.Internal.JuicyPixels.LoadFont
+  (defaultFont,defaultTextInfo) where
 
 import Control.Exception (SomeException, try)
 import Control.Monad (filterM)
@@ -12,7 +11,8 @@ import Graphics.Text.TrueType (Font, loadFontFile)
 import System.Directory (doesFileExist)
 import System.Environment (lookupEnv)
 import System.Process (readProcess)
-
+import Graphics.Compose.Internal.Picture.Data
+import GHC.IO (unsafePerformIO)
 -- | Find and load a system font with broad Unicode coverage.
 --
 -- Resolution order:
@@ -84,3 +84,15 @@ wideCoveragePaths =
   , "C:/Windows/Fonts/mingliu.ttc"
   , "C:/Windows/Fonts/arial.ttf"
   ]
+
+{-# NOINLINE defaultFont #-}
+defaultFont :: Font
+defaultFont = unsafePerformIO loadSystemFont
+
+defaultTextInfo :: TextInfo
+defaultTextInfo = TextInfo 
+  {fontOf = defaultFont
+  , fontWeight = Regular
+  , fontStyle = Normal
+  , underline = False
+  }

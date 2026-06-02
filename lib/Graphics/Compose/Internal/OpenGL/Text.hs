@@ -5,30 +5,23 @@ module Graphics.Compose.Internal.OpenGL.Text
   ) where
 
 import Codec.Picture qualified as JP
-import Data.Text qualified as T
 import Control.Monad (forM_)
 import Foreign (ForeignPtr, Word8, withForeignPtr, mallocForeignPtrBytes, copyBytes)
 import Foreign.ForeignPtr (castForeignPtr)
 import Foreign.Ptr (plusPtr)
 import Graphics.Compose.Internal.JuicyPixels.Render qualified as JPRender
 import Graphics.Compose.Internal.Picture.Data qualified as P
-import Graphics.Compose.Internal.Picture.Section (shapeToImage, imageHeight, imageWidth)
 import Graphics.Gloss.Data.Bitmap (bitmapDataOfForeignPtr, BitmapFormat (..), PixelFormat (..), RowOrder (..))
 import Graphics.Gloss (BitmapData)
-import Graphics.Rendering.OpenGL (Color4(..))
 import qualified Data.Vector.Storable as VS
 
+
 -- | Render text to a BitmapData texture that can be used in OpenGL.
-renderTextToTexture :: P.Color -> Float -> T.Text -> IO (BitmapData, (Int, Int))
-renderTextToTexture color pointSize textStr = do
-  let img = shapeToImage
-              (P.AtomicShape
-                (P.With P.NoAntiAlias
-                  (P.NP (P.With (P.degToAngle 0)
-                    (P.Text (P.With color (P.TextShape textStr 1.0 pointSize P.defaultTextInfo)))))))
-      width = max 1 (ceiling (imageWidth img))
-      height = max 1 (ceiling (imageHeight img))
-      jpImg = JPRender.renderImage width height (Color4 0 0 0 0) img
+renderTextToTexture :: P.Color -> P.TextShape -> IO (BitmapData, (Int, Int))
+renderTextToTexture color textShape = do
+  jpImg <- JPRender.renderText color textShape
+  let width = JP.imageWidth jpImg
+      height = JP.imageHeight jpImg
       pixels = JP.imageData jpImg
       nbytes = width * height * 4
 
@@ -48,4 +41,3 @@ renderTextToTexture color pointSize textStr = do
       bmpData = bitmapDataOfForeignPtr width height fmt (castForeignPtr fptr :: ForeignPtr Word8) False
 
   return (bmpData, (width, height))
-
