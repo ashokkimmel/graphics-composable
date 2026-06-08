@@ -6,18 +6,17 @@ module Graphics.Compose.Internal.OpenGL.Text
 
 import Codec.Picture qualified as JP
 import Control.Monad (forM_)
-import Foreign (ForeignPtr, Word8, withForeignPtr, mallocForeignPtrBytes, copyBytes)
+import Foreign (withForeignPtr, mallocForeignPtrBytes, copyBytes)
 import Foreign.ForeignPtr (castForeignPtr)
 import Foreign.Ptr (plusPtr)
 import Graphics.Compose.Internal.JuicyPixels.Render qualified as JPRender
 import Graphics.Compose.Internal.Picture.Data qualified as P
-import Graphics.Gloss.Data.Bitmap (bitmapDataOfForeignPtr, BitmapFormat (..), PixelFormat (..), RowOrder (..))
-import Graphics.Gloss (BitmapData)
+import Graphics.Compose.Internal.Picture.Bitmap (BitmapData(..), PixelFormat(..), RowOrder(..))
 import qualified Data.Vector.Storable as VS
 
 
 -- | Render text to a BitmapData texture that can be used in OpenGL.
-renderTextToTexture :: P.Color -> P.TextShape -> IO (BitmapData, (Int, Int))
+renderTextToTexture :: P.Color -> P.TextShape -> IO BitmapData
 renderTextToTexture color textShape = do
   jpImg <- JPRender.renderText color textShape
   let width = JP.imageWidth jpImg
@@ -37,7 +36,11 @@ renderTextToTexture color textShape = do
             dstOff = (height - 1 - r) * rowBytes
         copyBytes (dst `plusPtr` dstOff) (src `plusPtr` srcOff) rowBytes
 
-  let fmt = BitmapFormat { rowOrder = BottomToTop, pixelFormat = PxRGBA }
-      bmpData = bitmapDataOfForeignPtr width height fmt (castForeignPtr fptr :: ForeignPtr Word8) False
-
-  return (bmpData, (width, height))
+  return BitmapData
+    { bitmapWidth   = width
+    , bitmapHeight  = height
+    , bitmapPixFmt  = PxRGBA
+    , bitmapRowOrd  = BottomToTop
+    , bitmapCacheMe = False
+    , bitmapPtr     = castForeignPtr fptr
+    }

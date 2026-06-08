@@ -1,3 +1,4 @@
+{-# LANGUAGE MultiWayIf #-}
 -- | Golden-image test suite for the JuicyPixels renderer.
 --
 -- Each test renders a fixed 'Image' to @test\/out\/<name>.png@ and compares
@@ -23,15 +24,19 @@ import Graphics.Compose.Text (text)
 import Test.Tasty (defaultMain, testGroup, TestTree)
 import Test.Tasty.Golden (goldenVsFile)
 
-import System.Directory (createDirectoryIfMissing)
+import System.Directory (createDirectoryIfMissing, removeDirectoryRecursive)
+import System.Exit (ExitCode (..), exitWith)
 import System.FilePath ((</>))
 import Data.List.NonEmpty qualified as NE
 import Data.Text qualified as Txt
+import Control.Exception (catch, try)
+import qualified Data.ByteString as BS
+import Test.Tasty.Runners
 
-goldenDir, outDir :: FilePath
+goldenDir, outDir,combineDir :: FilePath
 goldenDir = "test" </> "golden"
 outDir    = "test" </> "out"
-
+combineDir = "test" </> "combined"
 -- -- | Render @img@ to @outDir\/<name>.png@ and diff against @goldenDir\/<name>.png@.
 -- -- Old CPU JuicyPixels renderer golden test
 -- golden :: String -> Image -> TestTree
@@ -43,22 +48,64 @@ outDir    = "test" </> "out"
 
 -- New OpenGL offscreen renderer golden test
 goldenGL :: String -> Image -> TestTree
-goldenGL name img =
+goldenGL name img =  
   goldenVsFile name
-    (goldenDir </> name <> ".png")
-    (outDir    </> name <> ".png")
+    goldenFile 
+    outFile 
     (do
        state <- RS.initState
        jpimg <- renderToJPImage (round $ imageWidth img, round $ imageHeight img) C.white state 1.0 img
-       JP.savePngImage (outDir </> name <> ".png") (JP.ImageRGBA8 jpimg)
-    )
+       JP.savePngImage outFile (JP.ImageRGBA8 jpimg)
+    )  where 
+      goldenFile = goldenDir </> name <> ".png"
+      outFile    = outDir    </> name <> ".png"
+-- | This function puts two images besides each other. This allows for me to visually inspect the differences between the golden and the output images. 
+
+createCombine' :: FilePath -> FilePath -> FilePath -> IO ()
+createCombine' name f1 f2 = do 
+  imgg <- JP.readImage $ f1 
+  imgo <- JP.readImage $ f2
+  case (imgg, imgo) of
+    (Right (JP.ImageRGBA8 i1), Right (JP.ImageRGBA8 i2)) -> do 
+      let combined = JP.generateImage 
+            (\x y -> if 
+              | x < JP.imageWidth i1 
+              , y < JP.imageHeight i1 -> JP.pixelAt i1 x y
+              | x >= 10 + JP.imageWidth i1
+              , y < JP.imageHeight i1 -> JP.pixelAt i2 (x - 10 - JP.imageWidth i1) y
+              | otherwise -> JP.PixelRGBA8 0 0 0 0
+            )
+            (JP.imageWidth i1 + 10 + JP.imageWidth i2) 
+            (JP.imageHeight i1 `max` JP.imageHeight i2)
+      JP.savePngImage (combineDir </> name <> ".png") (JP.ImageRGBA8 combined)
+    _ -> putStrLn $ "Error reading images for " ++ name
+
+createCombine :: FilePath -> FilePath -> FilePath -> IO ()
+createCombine name f1 f2 = createCombine' name f1 f2 `catch` \e -> putStrLn $ "Error creating combined image for " ++ name ++ ": " ++ show (e :: IOError)
+
+combineIfDifferent :: String -> IO ()
+combineIfDifferent name = do
+  let goldenFile = goldenDir </> name <> ".png"
+      outFile    = outDir    </> name <> ".png"
+  g <- try (BS.readFile goldenFile) :: IO (Either IOError BS.ByteString)
+  o <- try (BS.readFile outFile)    :: IO (Either IOError BS.ByteString)
+  case (g, o) of
+    (Right gb, Right ob) | gb /= ob -> createCombine name goldenFile outFile
+    _                               -> return ()
 
 main :: IO ()
 main = do
   createDirectoryIfMissing True goldenDir
   createDirectoryIfMissing True outDir
+  removeDirectoryRecursive combineDir `catch` (\e -> return (e :: IOError) >> return ())
+  createDirectoryIfMissing True combineDir
   carpet5 <- carpet 5
-  defaultMain (tests carpet5)
+  exitCode <- (defaultMain (tests carpet5) >> return ExitSuccess)
+              `catch` (\e -> return (e :: ExitCode))
+  let allNames = map (\(n, _) -> n ++ "-gl") cases ++ ["carpet5-gl"]
+  mapM_ combineIfDifferent allNames
+  exitWith exitCode
+  
 
 carpet :: Int -> IO Image
 carpet 0 = pure $ rectangle black black 1 1
@@ -69,30 +116,28 @@ carpet n = do
     cic = beside [c, i, c]
     i = rectangle white white (imageWidth c) (imageHeight c)
   pure $ above [ccc, cic, ccc]
-
+cases :: [(String, Image)]
+cases =
+    [ ("basic-shapes",       testBasicShapes)
+    , ("transforms",         testTransforms)
+    , ("overlays",           testOverlays)
+    , ("outlines",           testOutlines)
+    , ("alpha-blend",        testAlphaBlend)
+    , ("underlay-centering", testUnderlayCentering)
+    , ("line-and-polygon",   testLineAndPolygon)
+    , ("add-translated",     testAddTranslated)
+    , ("layout-nesting",     testLayoutNesting)
+    , ("scale",              testScale)
+    , ("rotate",             testRotate)
+    , ("crop-all",           testCropAll)
+    , ("crop-polygon",       testCropPolygon)
+    , ("text-only",          testTextOnly)
+    , ("text-over-shape",    testTextOverShape)
+    , ("chinese-text",       testChineseText)
+    , ("chess-board",         chessBoard)
+    ]
 tests :: Image -> TestTree
-tests carpet5 = testGroup "Renderers" $
-  let cases :: [(String, Image)]
-      cases =
-        [ ("basic-shapes",       testBasicShapes)
-        , ("transforms",         testTransforms)
-        , ("overlays",           testOverlays)
-        , ("outlines",           testOutlines)
-        , ("alpha-blend",        testAlphaBlend)
-        , ("underlay-centering", testUnderlayCentering)
-        , ("line-and-polygon",   testLineAndPolygon)
-        , ("add-translated",     testAddTranslated)
-        , ("layout-nesting",     testLayoutNesting)
-        , ("scale",              testScale)
-        , ("rotate",             testRotate)
-        , ("crop-all",           testCropAll)
-        , ("crop-polygon",       testCropPolygon)
-        , ("text-only",          testTextOnly)
-        , ("text-over-shape",    testTextOverShape)
-        , ("chinese-text",       testChineseText)
-        , ("chess-board",         chessBoard)
-        ]
-  in concatMap (\(n,img) -> [goldenGL (n ++ "-gl") img]) cases
+tests carpet5 = testGroup "Renderers" $ concatMap (\(n,img) -> [goldenGL (n ++ "-gl") img]) cases
      ++ [goldenGL "carpet5-gl" carpet5]
 
 -- ---------------------------------------------------------------------------

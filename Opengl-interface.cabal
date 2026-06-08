@@ -25,6 +25,7 @@ library
         Numeric.Geometry.Angle 
         
         Graphics.Compose
+        Graphics.Compose.Window 
         Graphics.Compose.Color
         Graphics.Compose.Translate
         Graphics.Compose.Text
@@ -33,6 +34,7 @@ library
         Graphics.Compose.Internal.TH
         Graphics.Compose.Internal.Image
 
+        Graphics.Compose.Internal.OpenGL.Color
         Graphics.Compose.Internal.OpenGL.State
         Graphics.Compose.Internal.OpenGL.Picture
         Graphics.Compose.Internal.OpenGL.Text
@@ -49,6 +51,7 @@ library
         --Graphics.Compose.Internal.Gloss.Gloss
         --Graphics.Compose.Internal.Gloss.Picture
 
+        Graphics.Compose.Internal.Picture.Bitmap
         Graphics.Compose.Internal.Picture.Color
         Graphics.Compose.Internal.Picture.Data
         Graphics.Compose.Internal.Picture.Transform
@@ -68,8 +71,7 @@ library
         , GLFW-b      >=3.3  && <4
         , OpenGL      >=2.12 && <3.1
         , text        >=2.0  && <2.2
-        , gloss
-        , gloss-rendering
+
         , JuicyPixels  >=3.3 && <3.4
         , Rasterific   >=0.7
         , FontyFruity  >=0.5
@@ -99,6 +101,7 @@ test-suite test
         , tasty-hunit  >=0.10 && <0.11
         , filepath     >=1.4  && <1.6
         , directory    >=1.3  && <1.4
+        , bytestring   >=0.11 && <0.13
 
     hs-source-dirs:   test
 

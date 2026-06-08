@@ -6,17 +6,16 @@ import Control.Monad (forM_, when)
 import Data.IORef (IORef, readIORef, writeIORef)
 import Data.List (find)
 import Data.List.NonEmpty qualified as NE
-import Foreign (ForeignPtr, Word8, withForeignPtr)
+import Foreign (withForeignPtr)
 import GHC.StableName
 import Graphics.Compose.Internal.OpenGL.State
 import Graphics.Compose.Internal.Picture
-import Graphics.Gloss (BitmapData (bitmapSize))
-import Graphics.Gloss.Data.Bitmap (BitmapFormat(..), PixelFormat (..), RowOrder (..))
+import Graphics.Compose.Internal.Picture.Bitmap (BitmapData(..), PixelFormat(..), RowOrder(..))
 import Graphics.Rendering.OpenGL (HasGetter (get), ($=))
 import Graphics.Rendering.OpenGL qualified as GL
-import Unsafe.Coerce
 import Graphics.Compose.Internal.OpenGL.Text (renderTextToTexture)
 import Numeric.Geometry.Angle qualified as A
+import Graphics.Compose.Internal.OpenGL.Color (toGLColor)
 renderImage :: State -> Float -> Image -> IO ()
 renderImage s f (Image sect a) = renderShape s f (Translate (WithTranslate (-cx) (-cy) a))
   where
@@ -73,25 +72,23 @@ drawAtomicShape ref atomicShape = do
       -- Draw filled polygon
       case fill of 
         Just fillColor -> do
-          GL.color fillColor
+          GL.color $ toGLColor fillColor
           GL.renderPrimitive GL.Polygon $ mapM_ GL.vertex glossPoints
         Nothing -> return ()
       -- Draw outline
       case outline of 
         Just outlineColor -> do
-          GL.color outlineColor
+          GL.color $ toGLColor outlineColor
           GL.lineWidth $= 1
           GL.renderPrimitive GL.LineLoop $ mapM_ GL.vertex glossPoints
         Nothing -> return ()
     Line color (Point x1 y1) (Point x2 y2) -> do
-      let (GL.Color4 r g b a) = color
-      GL.color (GL.Color4 r g b a :: GL.Color4 GL.GLfloat)
+      GL.color $ toGLColor color
       GL.renderPrimitive GL.Lines $ do
         GL.vertex (GL.Vertex2 x1 y1)
         GL.vertex (GL.Vertex2 x2 y2)
     Curve color (CurveSegment (Point sx sy) _ _ (Point ex ey) _ _) -> do
-      let (GL.Color4 r g b a) = color
-      GL.color (GL.Color4 r g b a :: GL.Color4 GL.GLfloat)
+      GL.color $ toGLColor color
       GL.renderPrimitive GL.Lines $ do
         GL.vertex (GL.Vertex2 sx sy)
         GL.vertex (GL.Vertex2 ex ey)
@@ -110,7 +107,7 @@ drawNPAtomicShape _ (Ellipse (WithShapeColors filled outline  (EllipseShape w h 
         fullCircle = A.fromRad (2 * pi)
     case filled of 
       Just filledColor -> do 
-        GL.color filledColor
+        GL.color $ toGLColor filledColor
         if wedgeAngle >= fullCircle A.- A.fromRad 0.0001
           then GL.renderPrimitive GL.Polygon $ do
                  mapM_
@@ -130,7 +127,7 @@ drawNPAtomicShape _ (Ellipse (WithShapeColors filled outline  (EllipseShape w h 
       Nothing -> return ()
     case outline of
       Just outlineColor -> do
-        GL.color outlineColor
+        GL.color $ toGLColor outlineColor
         GL.lineWidth $= 1
         GL.renderPrimitive GL.LineStrip $ do
           mapM_ (\i -> let angle = wedgeAngle A.* (fromIntegral i / fromIntegral n) in GL.vertex (GL.Vertex2 (w / 2 * A.cos angle) (w / 2 * A.sin angle))) [0 .. n]
@@ -138,13 +135,15 @@ drawNPAtomicShape _ (Ellipse (WithShapeColors filled outline  (EllipseShape w h 
   
 drawNPAtomicShape ref (Text (WithLineColor color ts)) = do
   -- Rasterise the text into an RGBA image and draw it as a bitmap texture.
-  (bmpData, (w, h)) <- renderTextToTexture color ts
+  bmpData <- renderTextToTexture color ts
+  let w = bitmapWidth bmpData
+      h = bitmapHeight bmpData
 
   -- Reuse the bitmap drawing path: load texture and draw textured polygon
   let eps = 0.001 :: Float
       defTexCoords = [(eps, eps), (1 - eps, eps), (1 - eps, 1 - eps), (eps, 1 - eps)] :: [(Float, Float)]
       rowInfo =
-        case rowOrder (bitmapFormat bmpData) of
+        case bitmapRowOrd bmpData of
           BottomToTop -> defTexCoords
           TopToBottom  -> reverse defTexCoords
 
@@ -176,7 +175,8 @@ drawNPAtomicShape ref (Text (WithLineColor color ts)) = do
   GL.texture GL.Texture2D $= GL.Disabled
   freeTexture tex
 drawNPAtomicShape ref (Bitmap (WithScale xs ys imgData)) = do
-  let (width, height) = bitmapSize imgData
+  let width  = bitmapWidth imgData
+      height = bitmapHeight imgData
       eps = 0.001 :: Float
       defTexCoords =
         [ (eps, eps),
@@ -186,7 +186,7 @@ drawNPAtomicShape ref (Bitmap (WithScale xs ys imgData)) = do
         ] ::
           [(Float, Float)]
       rowInfo =
-        case rowOrder (bitmapFormat imgData) of
+        case bitmapRowOrd imgData of
           BottomToTop -> defTexCoords
           TopToBottom -> reverse defTexCoords
 
@@ -239,7 +239,8 @@ loadTexture ::
   Bool ->
   IO Texture
 loadTexture refTextures imgData cacheMe = do
-  let (width, height) = bitmapSize imgData
+  let width  = bitmapWidth imgData
+      height = bitmapHeight imgData
   textures <- readIORef refTextures
 
   -- Try and find this same texture in the cache.
@@ -261,35 +262,17 @@ loadTexture refTextures imgData cacheMe = do
         writeIORef refTextures (tex : textures)
       return tex
 
-getBitmapData ::
-  BitmapData ->
-  ( Int, -- length (in bytes)
-    BitmapFormat,
-    (Int, Int),
-    -- \^ width, height in pixels
-    Bool,
-    (ForeignPtr Word8)
-  )
-getBitmapData = unsafeCoerce
-
-bitmapCacheMe :: BitmapData -> Bool
-bitmapCacheMe b = let (_, _, _, cacheMe, _) = getBitmapData b in cacheMe
-
-bitmapPtr :: BitmapData -> ForeignPtr Word8
-bitmapPtr b = let (_, _, _, _, ptr) = getBitmapData b in ptr
-
-bitmapFormat :: BitmapData -> BitmapFormat
-bitmapFormat b = let (_, fmt, _, _, _) = getBitmapData b in fmt
-
 -- | Install a texture into the OpenGL context,
 --   returning the new texture handle.
 installTexture :: BitmapData -> IO Texture
 installTexture bitmapData = do
-  let (_, fmt, (width, height), cacheMe, fptr) = getBitmapData bitmapData
-      glFormat =
-        case pixelFormat fmt of
-          PxABGR -> GL.ABGR
-          PxRGBA -> GL.RGBA
+  let width    = bitmapWidth bitmapData
+      height   = bitmapHeight bitmapData
+      cacheMe  = bitmapCacheMe bitmapData
+      fptr     = bitmapPtr bitmapData
+      glFormat = case bitmapPixFmt bitmapData of
+        PxABGR -> GL.ABGR
+        PxRGBA -> GL.RGBA
 
   -- Allocate texture handle for texture
   [tex] <- GL.genObjectNames 1

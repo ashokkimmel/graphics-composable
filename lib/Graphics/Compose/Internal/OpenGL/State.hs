@@ -5,7 +5,7 @@ import Data.IORef
 import qualified Graphics.Rendering.OpenGL as GL
 import Foreign (ForeignPtr, Word8)
 import GHC.StableName (StableName)
-import Graphics.Gloss (BitmapData)
+import Graphics.Compose.Internal.Picture.Bitmap (BitmapData)
 
 -- | Stolen from gloss
 data Texture

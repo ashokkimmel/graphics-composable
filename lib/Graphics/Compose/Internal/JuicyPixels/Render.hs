@@ -9,10 +9,9 @@ import Graphics.Compose.Internal.Picture.Data
 import qualified Graphics.Rasterific as Rast
 import Graphics.Rasterific.Texture (uniformTexture)
 import Graphics.Text.TrueType (BoundingBox(..), Font, PointSize(..), stringBoundingBox)
-import qualified Graphics.Rendering.OpenGL as GL
 
 colorToPixel :: Color -> CP.PixelRGBA8
-colorToPixel (GL.Color4 r g b a) =
+colorToPixel (Color r g b a) =
   CP.PixelRGBA8 (clamp8 r) (clamp8 g) (clamp8 b) (clamp8 a)
   where
     clamp8 c = round (c * 255) `min` 255 `max` 0

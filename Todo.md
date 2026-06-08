@@ -48,7 +48,7 @@
 - ⬜ (future) Split into multiple cabal packages (mono-repo)
     - Planned packages and deps:
         - `gcompose-geometry`  — `Picture.Geometry`; no internal deps
-        - `gcompose-core`      — `Picture.{Data,Section,Transform,Color}`; deps: gcompose-geometry, FontyFruity
+        - `gcompose-core`      — `Picture.{Data,Section,Transform,Color,Bitmap}`; deps: gcompose-geometry, FontyFruity
         - `gcompose-create`    — image/layout creation functions (`circle`, `rectangle`, `above`, etc.); deps: gcompose-core
         - `gcompose-text`      — default font via `unsafePerformIO`, so `text :: Color -> Int -> Text -> Image` works without users managing fonts; deps: gcompose-core
         - `gcompose-render`    — OpenGL rendering (includes text-to-texture via Rasterific); deps: gcompose-core, openGl
@@ -58,11 +58,11 @@
         - `gcompose-gloss`     — conversion to/from Gloss `Picture`; deps: gcompose-core, gloss. This is lower priority than the others.
     - API thoughts:
         - `gcompose-geometry` should have `Vector`, `Translation`, `Scale`, and `Angle` functions. ✅ `Num Angle` and `Floating Angle` instances removed; `fromDeg`/`fromRad` constructors in place. ✅ `Transform` accumulator type exists.
-        - `gcompose-core` shouldn't allow access to `Image` constructor, as that is prone to bugs. The `useTransformation` function would probably become the main function for manipulating `Image`s. Also, smart constructors should be added to avoid redundant `Transform`s or `Scale`s.
-        - `gcompose-create` will have 3 images. It will allow for dynamically created images, scilicet, images that take the size to render at as an argument, translated images, which support overlaying, but not above/beside. Finally, standard images, which support above, beside, overlay, and grid.
-        - `gcompose-text` will simply use `unsafePerformIO` to obtain a font, and then defines `defaultFont`, `defaultTextInfo`, and `text :: Color -> Int -> Text -> Image`
-        - `gcompose-render` contains a function `drawImage :: Settings -> State -> Image -> IO State`
-        - `gcompose-game` contains the window making functions and manages events.
+        - `gcompose-core` shouldn't allow access to `Image` constructor, as that is prone to bugs (currently it is still accessible). It may export a polygon function, which optimizes creating a polygon with only normal points. The `useTransformation` function would probably become the main function for manipulating `Image`s. Also, smart constructors should be added to avoid redundant `Transform`s or `Scale`s. Note: `Picture.Data` currently imports `Graphics.Gloss (BitmapData)` directly into the core data type via `NPAtomicShape`; to make `gcompose-core` render-agnostic this would need to be abstracted (e.g. a type parameter or a custom bitmap wrapper).
+        - `gcompose-create` will have 3 image kinds: dynamically created images (take render size as an argument — not yet implemented), translated images (`Graphics.Compose.Translate` exists), and standard images (`Internal.Image` exists with `above`, `beside`, `overlay`, `grid`, etc.).
+        - `gcompose-text` will simply use `unsafePerformIO` to obtain a font, and then defines `defaultFont`, `defaultTextInfo`, and `text :: Color -> Float -> Text -> Image`
+        - `gcompose-render` contains a function `drawImage :: Settings -> State -> Image -> IO State` (not yet implemented; currently `renderImage :: State -> Float -> Image -> IO ()` with no `Settings` type and no state threading)
+        - `gcompose-game` contains the window making functions and manages events. Currently `displayGL`/`displayGLFull` are in `Graphics.Compose.Window`, but the GLFW window creation and event loop are still in `Internal.OpenGL.Render` mixed with the render pipeline.
         - `gcompose-export` contains exporting to JuicyPixels Image, PNG, JPG, etc. Implements the instantiate function using conversion to bitmap then converting back.
         - `gcompose` contains one module that exports the useful bits of the public interfaces of the above.
         - `gcompose-gloss` or `gcompose-brillo` feature conversions to and from their respective `Picture` types. Low priority.
@@ -75,9 +75,9 @@
         - ✅ `Numeric.Geometry.Angle` module exists with `fromDeg`/`fromRad` constructors; `Num`/`Floating` instances removed
         - ✅ `Translation` and `ScaleFactor` newtypes exist in `Picture.Geometry`
         - ✅ `Transform rotate scale translate` accumulator type exists in `Picture.Geometry` (covers `RotateTranslate`, `RotateScaleTranslate`, etc.)
-        - ⬜ Define a custom `data Color` with conversions at renderer boundaries (currently `type Color = Color4 Float`, tightly coupled to OpenGL)
+        - ✅ Define a custom `data Color` with conversions at renderer boundaries (`data Color = Color !Float !Float !Float !Float` in `Picture.Data`; OpenGL conversion isolated to `Internal.OpenGL.Color.toGLColor`)
         - ⬜ Add the top-level modules for each package (no internal modules)
-        - ⬜ Extract `displayGL`/`displayGLFull` out of `Internal.Image` into `gcompose-game` (small but required)
+        - ✅ Extract `displayGL`/`displayGLFull` out of `Internal.Image` into `Graphics.Compose.Window`
 
 - ⬜ Proper escape / game final-state handling
     - Current status: display works; game state return/escape not implemented

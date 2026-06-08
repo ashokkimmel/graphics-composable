@@ -1,9 +1,6 @@
 module Graphics.Compose.Internal.Image where
 import Graphics.Compose.Internal.Picture
 import Graphics.Compose.Internal.Picture.Transform qualified as T
-import qualified Graphics.Compose.Internal.OpenGL.Render as GLRender
-import Graphics.Compose.Internal.OpenGL.Render (displayGL')
-import Graphics.Compose.Internal.OpenGL.State qualified as RS
 import qualified Data.List.NonEmpty as NE
 import Data.Foldable1
 import Prelude hiding (maximum, minimum)
@@ -63,24 +60,6 @@ getAlignment (ha, va) (AxisBox Box{bottomLeft=(Point left bottom), topRight=(Poi
                 TopAlign    -> 1
     in (x, y)
 
--- ---------------------------------------------------------------------------
--- Display
--- ---------------------------------------------------------------------------
-
-
--- | Open a hardware-accelerated OpenGL window of the given size.
---
--- @displayGL (w, h) background frameLimit img@
-displayGL :: (Int, Int) -> Color -> Float -> Image -> IO ()
-displayGL sz col fl img = do
-    state <- RS.initState
-    displayGL' sz col state fl img
-
--- | Like 'displayGL', but scales @img@ to fill the window.
-displayGLFull :: (Int, Int) -> Color -> Float -> Image -> IO ()
-displayGLFull (w, h) col fl img = do
-    state <- RS.initState
-    GLRender.displayGL' (w, h) col state fl $ scaleImageTo (fromIntegral w) (fromIntegral h) img
 blank :: Image
 blank = shapeToImage (EmptyShape (Point 0 0))
 

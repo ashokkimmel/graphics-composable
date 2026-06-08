@@ -24,12 +24,12 @@ module Graphics.Compose.Internal.Picture.Section
   , Section(..)
   ) where
 
-import Data.Bifunctor (bimap)
+
 import Data.Foldable1 (foldMap1)
 import Data.List.NonEmpty (NonEmpty( (:|) ))
 import Data.Text qualified as T
 import Graphics.Compose.Internal.Picture.Data
-import Graphics.Gloss.Data.Bitmap (BitmapData, bitmapSize)
+import Graphics.Compose.Internal.Picture.Bitmap (BitmapData, bitmapWidth, bitmapHeight)
 import Graphics.Text.TrueType (BoundingBox(..), stringBoundingBox, PointSize (PointSize))
 import Numeric.Geometry.Angle (Angle)
 import Numeric.Geometry.Angle qualified as A
@@ -118,7 +118,7 @@ getNPAtomicSection angle (Text a)     = rotateSection angle $ getTextSection (ex
 getNPAtomicSection angle (Bitmap bd)  = rotateSection angle $ uncurryWith scaleSection $ getBitmapSection <$> bd
 
 getBitmapSection :: BitmapData -> Section
-getBitmapSection bd = dimToSection $ bimap fromIntegral fromIntegral $ bitmapSize bd
+getBitmapSection bd = dimToSection (fromIntegral (bitmapWidth bd), fromIntegral (bitmapHeight bd))
 
 getTextSection :: TextShape -> Section
 getTextSection (TextShape txt _yScl sz (TextInfo font _ _ _)) =

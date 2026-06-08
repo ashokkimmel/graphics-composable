@@ -7,7 +7,7 @@ module Graphics.Compose.Internal.OpenGL.Render where
 import Data.Function (fix)
 import Control.Exception (finally)
 import Control.Monad (unless, when)
-import Graphics.Compose.Internal.OpenGL.Picture (renderImage)
+import Graphics.Compose.Internal.OpenGL.Picture (renderImage,)
 import Graphics.Compose.Internal.OpenGL.State qualified as RS
 import Graphics.Compose.Internal.Picture
 import Graphics.Rendering.OpenGL (($=))
@@ -16,7 +16,7 @@ import Graphics.UI.GLFW (Key (..), KeyState (..), WindowHint (..))
 import Graphics.UI.GLFW qualified as GLFW
 import Control.Concurrent (isCurrentThreadBound)
 import Data.IORef
-
+import Graphics.Compose.Internal.OpenGL.Color (toGLColor)
 -- | Create a temporary GLFW window/context, render the picture using
 -- the library's OpenGL renderer, then destroy the window.
 {-# INLINABLE whileM #-}
@@ -116,7 +116,7 @@ withClearBuffer clearColor action = do
     GL.depthFunc GL.$= Just GL.Always
 
     -- always clear the buffer to white
-    GL.clearColor GL.$= clearColor
+    GL.clearColor GL.$= toGLColor clearColor
 
     -- on every loop
     GL.clear [GL.ColorBuffer, GL.DepthBuffer]

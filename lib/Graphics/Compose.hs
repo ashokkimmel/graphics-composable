@@ -78,9 +78,10 @@ module Graphics.Compose
     , imageHeight
     , imageWidth
       -- * Colour helpers
-    , toGlossColor
-    , fromGlossColor
     , data RGBA01
+    , data RGBA255
+    , data RGB01
+    , data RGB255
     , subPoints
     , unList 
     ) where
@@ -88,5 +89,4 @@ module Graphics.Compose
 import Graphics.Compose.Internal.Image
 import Graphics.Compose.Internal.Picture
 import Graphics.Compose.Internal.OpenGL.JuicyPixels 
-
---import Graphics.Compose.Internal.OpenGL.JuicyPixles
+import Graphics.Compose.Window

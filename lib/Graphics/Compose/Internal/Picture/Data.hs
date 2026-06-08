@@ -16,10 +16,7 @@ import Graphics.Compose.Internal.Picture.Geometry hiding (scale,translate,rotate
 import Data.Bifunctor
 import Data.Functor (($>))
 import Data.List.NonEmpty (NonEmpty)
-import Graphics.Gloss (BitmapData)
-import Graphics.Gloss qualified as Gloss
-import Graphics.Rendering.OpenGL (Color4)
-import Graphics.Rendering.OpenGL qualified as GL
+import Graphics.Compose.Internal.Picture.Bitmap (BitmapData)
 import Data.Text (Text)
 import Graphics.Text.TrueType (Font)
 import Numeric.Geometry.Angle qualified as A 
@@ -27,21 +24,12 @@ import Numeric.Geometry.Angle (Angle)
 
 -- | RGBA colour with each channel in the range @[0, 1]@.
 -- Construct values with 'RGBA01', 'RGB255', etc. from "Graphics.Compose.Color".
-type Color = Color4 Float
-
+data Color = Color !Float !Float !Float !Float deriving Show
 -- | The two colours needed to draw a filled shape with an outline.
 data ShapeColors = ShapeColors
   { fillColor    :: Maybe Color  -- ^ Interior fill colour.
   , outlineColor :: Maybe Color  -- ^ Perimeter / stroke colour.
   } deriving Show
-
--- | Convert to a Gloss 'Gloss.Color'.
-toGlossColor :: Color -> Gloss.Color
-toGlossColor (GL.Color4 r g b a) = Gloss.makeColor r g b a
-
--- | Convert from a Gloss 'Gloss.Color'.
-fromGlossColor :: Gloss.Color -> Color
-fromGlossColor c = let (r, g, b, a) = Gloss.rgbaOfColor c in GL.Color4 r g b a
 
 data AntiAlias = NoAntiAlias | AntiAlias deriving (Eq, Show)
 
@@ -59,10 +47,6 @@ type Thickness = Tag Thickness' (Maybe Float)
 type data Thickness'
 
 
-pattern Thickness :: Maybe Float -> Thickness
-pattern Thickness t = Tag t
-
-{-# COMPLETE Thickness #-}
 
 type WithThickness = With Thickness
 type WithShapeColors = With ShapeColors
@@ -94,8 +78,6 @@ pattern WithTranslate x y z = With (Translation x y) z
 pattern WithShapeColors :: Maybe Color -> Maybe Color -> b -> WithShapeColors b
 pattern WithShapeColors fill outline shape = With (ShapeColors fill outline) shape
 
-pattern WithThickness :: Maybe Float -> b -> WithThickness b
-pattern WithThickness thickness shape = With (Thickness thickness) shape
 
 pattern WithLineColor :: Color -> b -> WithLineColor b
 pattern WithLineColor color shape = With color shape
@@ -103,7 +85,6 @@ pattern WithLineColor color shape = With color shape
 {-# COMPLETE WithAngle #-}
 {-# COMPLETE WithScale #-}
 {-# COMPLETE WithAntiAlias #-}
-{-# COMPLETE WithThickness #-}
 {-# COMPLETE WithShapeColors #-}
 {-# COMPLETE WithLineColor #-}
 {-# COMPLETE WithTranslate #-}
