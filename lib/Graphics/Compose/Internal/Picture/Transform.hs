@@ -2,7 +2,7 @@
 {-# LANGUAGE TypeApplications #-}
 {-# LANGUAGE FlexibleInstances #-}
 module Graphics.Compose.Internal.Picture.Transform
-  ( rotateImage,rotateShape,scaleImage,translateImage,scaleImageTo,scaleAxisBox,translateAxisBox,rotateTranslation,rotateScaleFactor,rotateAngled,rotatePulledPoint,rotateCurveSegment
+  ( rotateImage,rotateShape,scaleImage,translateImage,scaleImageTo,scaleAxisBox,translateAxisBox,rotateTranslation,rotateScaleFactor,rotatePulledPoint,rotateCurveSegment
   ) where
 import Graphics.Compose.Internal.Picture.Section
 -- NonEmpty is available via other modules; no direct import needed here.
@@ -21,9 +21,6 @@ rotateScaleFactor :: Angle -> ScaleFactor -> ScaleFactor
 rotateScaleFactor angle (ScaleFactor x y) =
   let Point nx ny = rotatePoint angle (Point x y)
   in ScaleFactor nx ny
-
-rotateAngled :: Angle -> With Angle b -> With Angle b
-rotateAngled angle (WithAngle currentAngle shape) = WithAngle (currentAngle A.+ angle) shape
 
 rotatePulledPoint :: Angle -> PulledPoint -> PulledPoint
 rotatePulledPoint angle (PulledPoint lp lA rp rA p) =
@@ -44,10 +41,10 @@ translateAxisBox (Translation dx dy) (AxisBox (Box p1 p2)) =
   AxisBox $ Box (mapXY (+dx) (+dy) p1) (mapXY (+dx) (+dy) p2)
 
 scaleImage :: ScaleFactor -> Image -> Image
-scaleImage sc (Image sect shape) = Image' (scaleAxisBox sc sect) (Scale $ With sc shape)
+scaleImage sc (Image sect shape) = Image' (scaleAxisBox sc sect) (Scale shape sc)
 
 translateImage :: Translation -> Image -> Image
-translateImage tr (Image sect shape) = Image' (translateAxisBox tr sect) (Translate $ With tr shape)
+translateImage tr (Image sect shape) = Image' (translateAxisBox tr sect) (Translate shape tr)
 -- So as not to exceed bounds or distort aspect ratio, we scale the image to fit within the target dimensions.
 scaleImageTo :: Float -> Float -> Image -> Image
 scaleImageTo targetWidth targetHeight img =
@@ -57,4 +54,4 @@ scaleImageTo targetWidth targetHeight img =
   in scaleImage (ScaleFactor scale scale) img
 
 rotateShape :: Angle -> Shape -> Shape
-rotateShape angle shape = Rotate $ With angle shape
+rotateShape angle shape = Rotate shape angle

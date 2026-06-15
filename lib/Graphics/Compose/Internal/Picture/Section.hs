@@ -2,6 +2,7 @@
 {-# LANGUAGE TypeSynonymInstances #-}
 module Graphics.Compose.Internal.Picture.Section
   ( getSection
+  , getTextSection
   , getShapeSection
   , pointsToSection
   , pointToSection
@@ -46,14 +47,11 @@ boundsOf (p :| ps) = foldr merge (Box p p) ps
     merge (Point x y) (Box (Point x1 y1) (Point x2 y2)) =
       Box (Point (min x x1) (min y y1)) (Point (max x x2) (max y y2))
 
-scalePoint :: ScaleFactor -> Point -> Point
-scalePoint (ScaleFactor sx sy) (Point x y) = Point (x * sx) (y * sy)
-
 -- | Section constructors
 
 pointsToSection' :: NonEmpty Point -> Section
-pointsToSection' pts = Section $ \a ->
-  boundsOf $ fmap (rotatePoint (A.zero A.- a)) pts
+pointsToSection' pts = Section $ \m ->
+  boundsOf $ fmap (transformPoint m) pts
 
 pointsToSection :: Point -> Point -> Section
 pointsToSection p1 p2 = pointsToSection' (p1 :| [p2])
@@ -68,29 +66,23 @@ dimToSection (w, h) = pointsToSection' $
 -- | Section operations
 
 translateSection :: Translation -> Section -> Section
-translateSection (Translation tx ty) sect = Section $ \a ->
-  let Box p1 p2 = runSection sect a
-      Point dx dy = rotatePoint (A.zero A.- a) (Point tx ty)
+translateSection (Translation tx ty) sect = Section $ \m ->
+  let Box p1 p2 = runSection sect m
+      Vector dx dy = transformVector m (Vector tx ty)
   in Box (mapXY (+dx) (+dy) p1) (mapXY (+dx) (+dy) p2)
 
--- | Scale a section. Since scaling in the original frame is not axis-independent,
--- we unrotate the box corners, scale, then reproject.
+-- | Scale a section by composing the scaling matrix into the query transform.
 scaleSection :: ScaleFactor -> Section -> Section
-scaleSection sf sect = Section $ \a ->
-  let box     = runSection sect a
-      corners = fmap (rotatePoint a) (boxCorners box)
-      scaled  = fmap (scalePoint sf) corners
-      reback  = fmap (rotatePoint (A.zero A.- a)) scaled
-  in boundsOf reback
+scaleSection sf sect = Section $ \m -> runSection sect (m <> scaleM2x2 sf)
 
--- | Rotating a shape by @angle@ shifts the query axis by @-angle@.
+-- | Rotate a section by composing the rotation matrix into the query transform.
 rotateSection :: Angle -> Section -> Section
-rotateSection angle sect = Section $ \a -> runSection sect (a A.- angle)
+rotateSection angle sect = Section $ \m -> runSection sect (m <> rotationM2x2 angle)
 
 minSection :: Section -> Section -> Section
-minSection s1 s2 = Section $ \a ->
-  let Box p1 p2 = runSection s1 a
-      Box q1 q2 = runSection s2 a
+minSection s1 s2 = Section $ \m ->
+  let Box p1 p2 = runSection s1 m
+      Box q1 q2 = runSection s2 m
   in Box (maxPoint p1 q1) (minPoint p2 q2)
 
 -- | Get the cached axis-aligned bounding box of an image.
@@ -98,11 +90,11 @@ getSection :: Image -> AxisBox
 getSection (Image ab _) = ab
 
 getShapeSection :: Shape -> Section
-getShapeSection (AtomicShape s)        = getAtomicSection (extract s)
+getShapeSection (AtomicShape s _)      = getAtomicSection s
 getShapeSection (Overlay s1 s2)        = getShapeSection s1 <> getShapeSection s2
-getShapeSection (Translate s)          = uncurryWith translateSection $ getShapeSection <$> s
-getShapeSection (Scale s)              = uncurryWith scaleSection $ getShapeSection <$> s
-getShapeSection (Rotate s)             = uncurryWith rotateSection $ getShapeSection <$> s
+getShapeSection (Translate s tr)       = translateSection tr (getShapeSection s)
+getShapeSection (Scale s sf)           = scaleSection sf (getShapeSection s)
+getShapeSection (Rotate s angle)       = rotateSection angle (getShapeSection s)
 getShapeSection (Crop points s)        = minSection (pointsToSection' points) (getShapeSection s)
 getShapeSection (EmptyShape (Point w h)) = dimToSection (w, h)
 
@@ -110,19 +102,26 @@ getAtomicSection :: AtomicShape -> Section
 getAtomicSection (Polygon _ points)  = foldMap1 getSection' points
 getAtomicSection (Line _ p1 p2)      = pointsToSection p1 p2
 getAtomicSection (Curve _ cs)        = getCurveSegmentSection cs
-getAtomicSection (NP npShape)        = uncurryWith getNPAtomicSection npShape
+getAtomicSection (NP npShape m)      = getNPAtomicSection m npShape
 
-getNPAtomicSection :: Angle -> NPAtomicShape -> Section
-getNPAtomicSection angle (Ellipse a)  = rotateSection angle $ getEllipseSection (extract a)
-getNPAtomicSection angle (Text a)     = rotateSection angle $ getTextSection (extract a)
-getNPAtomicSection angle (Bitmap bd)  = rotateSection angle $ uncurryWith scaleSection $ getBitmapSection <$> bd
+-- | Apply an 'NP' shape's local transform by composing it into the query
+-- transform of an existing 'Section'.
+applyM2x2 :: M2x2 -> Section -> Section
+applyM2x2 m sect = Section $ \q -> runSection sect (q <> m)
+
+getNPAtomicSection :: M2x2 -> NPAtomicShape -> Section
+getNPAtomicSection m (Ellipse wedge _) = applyM2x2 m $ getEllipseSection wedge
+getNPAtomicSection m (Text shape _)    = applyM2x2 m $ getTextSection shape
+getNPAtomicSection m (Bitmap bd)       = applyM2x2 m $ getBitmapSection bd
 
 getBitmapSection :: BitmapData -> Section
 getBitmapSection bd = dimToSection (fromIntegral (bitmapWidth bd), fromIntegral (bitmapHeight bd))
 
+-- | The bounding box of a text shape rasterised at 'referenceTextSize'.
+-- The 'NP' transform scales this up to the text's actual displayed size.
 getTextSection :: TextShape -> Section
-getTextSection (TextShape txt _yScl sz (TextInfo font _ _ _)) =
-  let bb = stringBoundingBox font 96 (PointSize sz) (T.unpack txt)
+getTextSection (TextShape txt (TextInfo font _ _ _)) =
+  let bb = stringBoundingBox font 96 (PointSize referenceTextSize) (T.unpack txt)
   in pointsToSection (Point (_xMin bb) (_yMin bb)) (Point (_xMax bb) (_yMax bb))
 
 controlPointFromPull :: Point -> Float -> Angle -> Point
@@ -155,9 +154,8 @@ getCurveSegmentSection (CurveSegment s sA sP e eA eP) =
 instance HasSection CurveSegment where
   getSection' = getCurveSegmentSection
 
-ellipsePointAt :: Float -> Float -> Angle -> Point
-ellipsePointAt w h angle =
-  Point ((w / 2) * A.cos angle) ((h / 2) * A.sin angle)
+unitCirclePointAt :: Angle -> Point
+unitCirclePointAt angle = Point (A.cos angle) (A.sin angle)
 
 extremaAngles :: [Angle]
 extremaAngles =
@@ -167,22 +165,21 @@ extremaAngles =
   , A.atan2 0  (-1)
   ]
 
-getEllipseSection :: EllipseShape -> Section
-getEllipseSection (EllipseShape w h Nothing) = Section $ \a ->
-  let ra = w / 2
-      rb = h / 2
-      c  = A.cos a
-      s  = A.sin a
-      topX = sqrt (ra*ra*c*c + rb*rb*s*s)
-      topY = sqrt (ra*ra*s*s + rb*rb*c*c)
+-- | Section of the unit circle (radius 1), optionally restricted to the
+-- pie-slice from angle 0 to the given wedge angle.  The 'NP' transform
+-- scales/rotates/shears this into the final ellipse.
+getEllipseSection :: Maybe Angle -> Section
+getEllipseSection Nothing = Section $ \(M2x2 (Vector a c) (Vector b d)) ->
+  let topX = sqrt (a^(2::Int) + b^(2::Int))
+      topY = sqrt (c^(2::Int) + d^(2::Int))
   in Box (Point (-topX) (-topY)) (Point topX topY)
-getEllipseSection (EllipseShape w h (Just wedgeAngle)) =
+getEllipseSection (Just wedgeAngle) =
   pointsToSection' $
     (Point 0 0) :|
-      [ ellipsePointAt w h A.zero
-      , ellipsePointAt w h wedgeAngle
+      [ unitCirclePointAt A.zero
+      , unitCirclePointAt wedgeAngle
       ]
-      ++ [ ellipsePointAt w h a
+      ++ [ unitCirclePointAt a
          | a <- extremaAngles
          , a <= wedgeAngle
          ]
@@ -201,7 +198,7 @@ subPoints :: Point -> Point -> Vector
 subPoints (Point x1 y1) (Point x2 y2) = Vector (x1 - x2) (y1 - y2)
 
 shapeToImage :: Shape -> Image
-shapeToImage shape = Image' (AxisBox $ runSection (getShapeSection shape) A.zero) shape
+shapeToImage shape = Image' (AxisBox $ runSection (getShapeSection shape) mempty) shape
 
 imageHeight :: Image -> Float
 imageHeight = sectionHeight . getSection
@@ -210,17 +207,17 @@ imageWidth :: Image -> Float
 imageWidth = sectionWidth . getSection
 
 getTransformedSection :: ShapeF () Section -> Section
-getTransformedSection (AtomicShapeF (WithAntiAlias _ atomicShape)) = getAtomicSection atomicShape
+getTransformedSection (AtomicShapeF atomicShape _) = getAtomicSection atomicShape
 getTransformedSection (OverlayF _ s1 s2)       = s1 <> s2
-getTransformedSection (TranslateF (With tr sect)) = translateSection tr sect
-getTransformedSection (ScaleF (With sc sect))     = scaleSection sc sect
-getTransformedSection (RotateF (With angle sect)) = rotateSection angle sect
+getTransformedSection (TranslateF sect tr)    = translateSection tr sect
+getTransformedSection (ScaleF sect sc)        = scaleSection sc sect
+getTransformedSection (RotateF sect angle)    = rotateSection angle sect
 getTransformedSection (CropF points sect)    = minSection (pointsToSection' points) sect
 getTransformedSection (EmptyShapeF (Point w h))   = dimToSection (w, h)
 
 useTransformation :: ShapeF () Image -> Image
 useTransformation img = Image'
-  { boundingBox = AxisBox $ runSection sect A.zero
+  { boundingBox = AxisBox $ runSection sect mempty
   , shape = Shape $ fmap shape img
   }
   where sect = getTransformedSection (getShapeSection . shape <$> img)

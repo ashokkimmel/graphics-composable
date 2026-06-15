@@ -55,6 +55,12 @@ renderToJPImage (w, h) bgColor state scale picture = do
       -- Attach to framebuffer
       GL.framebufferTexture2D GL.Framebuffer (GL.ColorAttachment 0) GL.Texture2D tex 0
 
+      -- Attach a depth/stencil renderbuffer so that stencil-based cropping works.
+      [depthStencil] <- GL.genObjectNames 1 :: IO [GL.RenderbufferObject]
+      GL.bindRenderbuffer GL.Renderbuffer $= depthStencil
+      GL.renderbufferStorage GL.Renderbuffer GL.Depth24Stencil8 (GL.RenderbufferSize w32 h32)
+      GL.framebufferRenderbuffer GL.Framebuffer GL.DepthStencilAttachment GL.Renderbuffer depthStencil
+
       -- Check framebuffer completeness
       status <- GL.get (GL.framebufferStatus GL.Framebuffer)
 
@@ -86,9 +92,11 @@ renderToJPImage (w, h) bgColor state scale picture = do
           VSM.unsafeWrite mv (dstOff + i) v
       frozen <- VS.unsafeFreeze mv
 
-      -- Cleanup GPU resources we created (texture and framebuffer).
+      -- Cleanup GPU resources we created (texture, renderbuffer and framebuffer).
       GL.textureBinding GL.Texture2D $= Nothing
       GL.deleteObjectNames [tex]
+      GL.bindRenderbuffer GL.Renderbuffer $= GL.noRenderbufferObject
+      GL.deleteObjectNames [depthStencil]
       GL.bindFramebuffer GL.Framebuffer $= GL.defaultFramebufferObject
       GL.deleteObjectNames [fbo]
 

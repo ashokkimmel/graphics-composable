@@ -156,24 +156,26 @@ underlay = overlay . reverse
 -- | A solid circle with the given colour and radius.
 circle :: Color -> Float -> Image
 circle color radius = shapeToImage
-    (AtomicShape (With NoAntiAlias
-      (NP (WithAngle A.zero
-        (Ellipse (WithShapeColors (Just color) (Just color)
-          (EllipseShape (2 * radius) (2 * radius) Nothing)))))))
+    (AtomicShape
+      (NP
+        (Ellipse Nothing (ShapeColors (Just color) (Just color)))
+        (scaleM2x2 (ScaleFactor radius radius)))
+      NoAntiAlias)
 
 -- | An axis-aligned ellipse with the given colour, width, and height.
 ellipse :: Color -> Float -> Float -> Image
 ellipse color width height =
     Image' (AxisBox $ Box (Point (-width / 2) (-height / 2)) (Point (width / 2) (height / 2)))
-      (AtomicShape (With NoAntiAlias
-        (NP (WithAngle A.zero
-          (Ellipse (WithShapeColors (Just color) (Just color)
-            (EllipseShape width height Nothing)))))))
+      (AtomicShape
+        (NP
+          (Ellipse Nothing (ShapeColors (Just color) (Just color)))
+          (scaleM2x2 (ScaleFactor (width / 2) (height / 2))))
+        NoAntiAlias)
 
 -- | A straight line segment between two points.
 line :: Color -> Vector -> Image
-line color (Vector x y) = shapeToImage (AtomicShape (With NoAntiAlias $
-  Line color (Point 0 0) (Point x y)))
+line color (Vector x y) = shapeToImage (AtomicShape
+  (Line color (Point 0 0) (Point x y)) NoAntiAlias)
 -- | A filled polygon.  Vertices are given in any order; the fill colour
 -- is applied inside and the outline colour to the perimeter.
 --
@@ -190,8 +192,9 @@ polygon fillColor outlineColor points =
                 maxY = maximum [y | Point _ y <- nonEmptyPoints]
                 pulledPoints = fmap (PulledPoint 0 A.zero 0 A.zero) nonEmptyPoints
             in Image' (AxisBox $ Box (Point minX minY) (Point maxX maxY))
-                     (AtomicShape (With NoAntiAlias
-                       (Polygon (ShapeColors { fillColor = Just fillColor, outlineColor = Just outlineColor }) pulledPoints)))
+                     (AtomicShape
+                       (Polygon (ShapeColors { fillColor = Just fillColor, outlineColor = Just outlineColor }) pulledPoints)
+                       NoAntiAlias)
 
 -- | An axis-aligned rectangle with the given fill colour, outline colour,
 -- width, and height.  The bounding box origin is at the bottom-left corner.
@@ -199,9 +202,10 @@ rectangle :: Color -> Color -> Float -> Float -> Image
 rectangle fillColor outlineColor width height =
     let points = [Point 0 0, Point width 0, Point width height, Point 0 height]
     in Image' (AxisBox $ Box (Point 0 0) (Point width height))
-             (AtomicShape (With NoAntiAlias
+             (AtomicShape
                (Polygon (ShapeColors { fillColor = Just fillColor, outlineColor = Just outlineColor })
-                 (NE.fromList (map (PulledPoint 0 A.zero 0 A.zero) points)))))
+                 (NE.fromList (map (PulledPoint 0 A.zero 0 A.zero) points)))
+               NoAntiAlias)
 
 -- ---------------------------------------------------------------------------
 -- Cropping
@@ -258,8 +262,10 @@ cropBottom y = cropAll (0, 0, 0, y)
 -- (weight, style, underline, font family).
 textWith :: TextInfo -> Color -> Float -> T.Text -> Image
 textWith info color size str =
-    shapeToImage (AtomicShape (With NoAntiAlias
-      (NP (WithAngle A.zero (Text (WithLineColor color (TextShape str 1.0 size info)))))))
+    shapeToImage (AtomicShape
+      (NP (Text (TextShape str info) color)
+          (scaleM2x2 (ScaleFactor (size / referenceTextSize) (size / referenceTextSize))))
+      NoAntiAlias)
 
 -- ---------------------------------------------------------------------------
 -- Instantiation

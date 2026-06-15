@@ -1,4 +1,4 @@
-module Graphics.Compose.Internal.Picture.Geometry 
+module Graphics.Compose.Internal.Picture.Geometry
     ( Point(..)
     , Vector(Vector',Vector)
     , Translation(Translation,Translation')
@@ -11,6 +11,12 @@ module Graphics.Compose.Internal.Picture.Geometry
     , scale
     , translate
     , rotate
+    , M2x2(..)
+    , identityM2x2
+    , rotationM2x2
+    , scaleM2x2
+    , transformVector
+    , transformPoint
     ) where
 import Numeric.Geometry.Angle (Angle)
 import qualified Numeric.Geometry.Angle as A
@@ -42,6 +48,35 @@ instance Semigroup ScaleFactor where
   ScaleFactor x1 y1 <> ScaleFactor x2 y2 = ScaleFactor (x1 * x2) (y1 * y2)
 scaleVector :: ScaleFactor -> Vector -> Vector
 scaleVector (ScaleFactor x y) (Vector x' y') = Vector (x * x') (y * y')
+
+-- | A 2x2 linear-transform matrix, given by its two column vectors.
+data M2x2 = M2x2 !Vector !Vector deriving Show
+
+-- | @m1 <> m2@ is the matrix that applies @m2@ then @m1@.
+instance Semigroup M2x2 where
+  m <> M2x2 c0 c1 = M2x2 (transformVector m c0) (transformVector m c1)
+
+instance Monoid M2x2 where
+  mempty = identityM2x2
+
+identityM2x2 :: M2x2
+identityM2x2 = M2x2 (Vector 1 0) (Vector 0 1)
+
+-- | The 2x2 rotation matrix for a given angle.
+rotationM2x2 :: Angle -> M2x2
+rotationM2x2 theta = M2x2 (Vector (A.cos theta) (A.sin theta)) (Vector (-(A.sin theta)) (A.cos theta))
+
+-- | The 2x2 scaling matrix for a given scale factor.
+scaleM2x2 :: ScaleFactor -> M2x2
+scaleM2x2 (ScaleFactor x y) = M2x2 (Vector x 0) (Vector 0 y)
+
+-- | Apply a 2x2 matrix (given as its two columns) to a vector.
+transformVector :: M2x2 -> Vector -> Vector
+transformVector (M2x2 (Vector a c) (Vector b d)) (Vector x y) = Vector (a * x + b * y) (c * x + d * y)
+
+-- | Apply a 2x2 matrix to a point, treating it as a vector through the origin.
+transformPoint :: M2x2 -> Point -> Point
+transformPoint m (Point x y) = toPoint (transformVector m (Vector x y))
 data Transform rotate scale translate = Transform
   { tRotate :: rotate
   , tScale :: scale

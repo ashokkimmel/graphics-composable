@@ -13,8 +13,6 @@ module Graphics.Compose.Internal.Picture.Data
   , Shape'(runShape,Shape,Overlay,AtomicShape,Translate,Scale,Rotate,EmptyShape,Crop)
   ) where
 import Graphics.Compose.Internal.Picture.Geometry hiding (scale,translate,rotate)
-import Data.Bifunctor
-import Data.Functor (($>))
 import Data.List.NonEmpty (NonEmpty)
 import Graphics.Compose.Internal.Picture.Bitmap (BitmapData)
 import Data.Text (Text)
@@ -33,67 +31,6 @@ data ShapeColors = ShapeColors
 
 data AntiAlias = NoAntiAlias | AntiAlias deriving (Eq, Show)
 
-newtype Tag a b = Tag { unTag :: b }
-  deriving (Functor, Foldable, Traversable,Show)
-
-instance Bifunctor Tag where
-  bimap _ g (Tag b) = Tag (g b)
-
-type Scaled = With ScaleFactor
-type Translated = With Translation
-
-
-type Thickness = Tag Thickness' (Maybe Float)
-type data Thickness'
-
-
-
-type WithThickness = With Thickness
-type WithShapeColors = With ShapeColors
-type WithLineColor = With Color
-type Angled = With Angle
-type WithAntiAlias = With AntiAlias
-
-data With a b = With
-  { something :: a
-  , dataOf :: b
-  }
-  deriving (Functor,Show,Foldable,Traversable)
-
-instance Bifunctor With where
-  bimap f g (With a b) = With (f a) (g b)
-
-pattern WithAngle :: Angle -> b -> With Angle b
-pattern WithAngle a b = With a b
-
-pattern WithScale :: Float -> Float -> b -> Scaled b
-pattern WithScale x y z = With (ScaleFactor x y) z
-
-pattern WithAntiAlias :: AntiAlias -> b -> With AntiAlias b
-pattern WithAntiAlias a b = With a b
-
-pattern WithTranslate :: Float -> Float -> b -> Translated b
-pattern WithTranslate x y z = With (Translation x y) z
-
-pattern WithShapeColors :: Maybe Color -> Maybe Color -> b -> WithShapeColors b
-pattern WithShapeColors fill outline shape = With (ShapeColors fill outline) shape
-
-
-pattern WithLineColor :: Color -> b -> WithLineColor b
-pattern WithLineColor color shape = With color shape
-
-{-# COMPLETE WithAngle #-}
-{-# COMPLETE WithScale #-}
-{-# COMPLETE WithAntiAlias #-}
-{-# COMPLETE WithShapeColors #-}
-{-# COMPLETE WithLineColor #-}
-{-# COMPLETE WithTranslate #-}
-
-pattern With_ :: b -> With a b
-pattern With_ a <- With _ a
-
-{-# COMPLETE With_ #-}
-
 -- | Axis-aligned bounding box at a given axis angle.
 -- All coordinates are in shape-space (Y axis points upward, origin at centre).
 data Box = Box
@@ -101,32 +38,11 @@ data Box = Box
   , topRight   :: Point  -- ^ Upper-right corner.
   } deriving Show
 newtype AxisBox = AxisBox { runAxisBox :: Box } deriving Show
--- | Bounding box as a function of the axis angle (in radians).
--- @runSection 0@ gives the standard axis-aligned box.
-newtype Section = Section { runSection :: Angle -> Box }
+-- | Bounding box as a function of a linear transform applied to the shape.
+-- @runSection mempty@ gives the standard axis-aligned box.
+newtype Section = Section { runSection :: M2x2 -> Box }
 getAxisBox :: Section -> AxisBox
-getAxisBox (Section s) = AxisBox (s A.zero)
-class Functor f => TupleLike f where
-  extract :: f a -> a
-
-instance TupleLike (With a) where
-  extract (With _ shape) = shape
-
-instance TupleLike (Tag a) where
-  extract (Tag shape) = shape
-
-instance TupleLike ((,) a) where
-  extract (_, shape) = shape
-
-put :: TupleLike f => f a -> b -> f b
-put = ($>)
-{-# INLINE put #-}
-
-uncurryWith :: (a -> b -> c) -> With a b -> c
-uncurryWith f (With a b) = f a b
-
-lensTuple :: Functor f => (a -> f b) -> (With e a -> f (With e b))
-lensTuple f a = fmap (put a) (f $ extract a)
+getAxisBox (Section s) = AxisBox (s mempty)
 
 maxPoint :: Point -> Point -> Point
 maxPoint (Point x1 y1) (Point x2 y2) = Point (max x1 x2) (max y1 y2)
@@ -160,61 +76,39 @@ combineImage (Image s1 sh1) (Image s2 sh2) = Image' (s1 <> s2) (Overlay sh1 sh2)
 
 -- | The tree of drawing commands that make up an image.
 data ShapeF x a
-  = AtomicShapeF (WithAntiAlias AtomicShape)
+  = AtomicShapeF AtomicShape AntiAlias
   | OverlayF x a a
-  | TranslateF (Translated a)
-  | ScaleF (Scaled a)
-  | RotateF (Angled a)
+  | TranslateF a Translation
+  | ScaleF a ScaleFactor
+  | RotateF a Angle
   | EmptyShapeF Point -- Size
   | CropF (NonEmpty Point) a
   deriving (Functor, Foldable, Traversable,Show)
-data Shape' x = Shape {runShape :: (ShapeF x (Shape' x))} deriving Show 
+data Shape' x = Shape {runShape :: (ShapeF x (Shape' x))} deriving Show
 type Shape = Shape' ()
-hylo :: Functor f => (a -> f a) -> (f b -> b) -> a -> b 
-hylo coalg alg = go where 
+hylo :: Functor f => (a -> f a) -> (f b -> b) -> a -> b
+hylo coalg alg = go where
   go x = alg (fmap go (coalg x))
-pattern AtomicShape :: WithAntiAlias AtomicShape -> Shape
-pattern AtomicShape s = Shape (AtomicShapeF s)
+pattern AtomicShape :: AtomicShape -> AntiAlias -> Shape
+pattern AtomicShape s aa = Shape (AtomicShapeF s aa)
 pattern Overlay :: Shape -> Shape -> Shape
 pattern Overlay s1 s2 = Shape (OverlayF () s1 s2)
-pattern Translate :: Translated Shape -> Shape
-pattern Translate s <- Shape (TranslateF s) where 
-  Translate s = Shape (TranslateF s)
-pattern Scale :: Scaled Shape -> Shape
-pattern Scale s = Shape (ScaleF s)
+pattern Translate :: Shape -> Translation -> Shape
+pattern Translate s tr <- Shape (TranslateF s tr) where
+  Translate s tr = Shape (TranslateF s tr)
+pattern Scale :: Shape -> ScaleFactor -> Shape
+pattern Scale s sf = Shape (ScaleF s sf)
 pattern EmptyShape :: Point -> Shape
 pattern EmptyShape wh = Shape (EmptyShapeF wh)
 pattern Crop :: NonEmpty Point -> Shape -> Shape
 pattern Crop points s = Shape (CropF points s)
-pattern Rotate :: Angled Shape -> Shape
-pattern Rotate s = Shape (RotateF s)
+pattern Rotate :: Shape -> Angle -> Shape
+pattern Rotate s a = Shape (RotateF s a)
 {-# COMPLETE AtomicShape, Overlay, Translate, Scale, Rotate, EmptyShape, Crop #-}
 
 instance Semigroup Shape where
   s1 <> s2 = Overlay s1 s2
 
-mapShape
-  :: forall c.
-     (c Translation, c ScaleFactor, c (NonEmpty Point), c AtomicShape, c Point, c Angle)
-  => (forall a. c a => a -> a)
-  -> Shape
-  -> Shape
-mapShape f (AtomicShape s) = AtomicShape $ f <$> s
-mapShape f (Overlay s1 s2) = Overlay (mapShape @c f s1) (mapShape @c f s2)
-mapShape f (Translate s) = Translate $ mapShape' @c f s
-mapShape f (Scale s) = Scale $ mapShape' @c f s
-mapShape f (Rotate s) = Rotate $ mapShape' @c f s
-mapShape f (Crop points s) = Crop (f points) (mapShape @c f s)
-mapShape f (EmptyShape wh) = EmptyShape $ f wh
-
-mapShape'
-  :: forall c x.
-     (c Translation, c ScaleFactor, c (NonEmpty Point), c AtomicShape, c x, c Point, c Angle)
-  => (forall a. c a => a -> a)
-  -> With x Shape
-  -> With x Shape
-mapShape' f = bimap f (mapShape @c f)
-{-# INLINE mapShape #-}
 
 -- | A polygon vertex with optional Bézier control handles.
 -- @lpull@ / @rpull@ are the magnitudes of the left and right handles;
@@ -251,15 +145,12 @@ data AtomicShape
   = Polygon ShapeColors (NonEmpty PulledPoint)  -- ^ Filled polygon with optional Bézier edges.
   | Line Color Point Point                      -- ^ Straight line segment.
   | Curve Color CurveSegment                    -- ^ Cubic Bézier curve.
-  | NP (Angled NPAtomicShape)                   -- ^ Non-polygon primitives (ellipse, text, bitmap).
+  | NP NPAtomicShape M2x2                       -- ^ Non-polygon primitives (ellipse, text, bitmap), placed by a 2x2 transform.
   deriving Show
 
--- | Parameters for an ellipse or pie-slice.
-data EllipseShape = EllipseShape
-  { width  :: Float        -- ^ Total width (diameter on X axis).
-  , height :: Float        -- ^ Total height (diameter on Y axis).
-  , wedge  :: Maybe Angle  -- ^ If @Just angle@, draw only the sector from 0 to @angle@ radians.
-  } deriving Show
+-- | The point size that text is rasterised at before the 'NP' transform is applied.
+referenceTextSize :: Float
+referenceTextSize = 64
 
 -- | Font weight variants for 'TextInfo'.
 data FontWeight = Regular | Bold   deriving (Show, Eq, Ord)
@@ -278,21 +169,25 @@ data TextInfo = TextInfo
 
 data TextShape = TextShape
   { text :: Text
-  , yScale :: Float
-  , size :: Float
   , textInfo :: TextInfo
   } deriving Show
 
 data NPAtomicShape
-  = Ellipse (WithShapeColors EllipseShape)
-  | Text (WithLineColor TextShape)
-  | Bitmap (Scaled BitmapData) deriving Show
+  = Ellipse (Maybe Angle) ShapeColors  -- ^ Unit circle (radius 1) transformed by the 'NP' matrix; @Just angle@ draws only the sector from 0 to @angle@ radians.
+  | Text TextShape Color
+  | Bitmap BitmapData deriving Show
+
+boxHeight :: Box -> Float
+boxHeight (Box (Point _ y1) (Point _ y2)) = abs (y2 - y1)
+
+boxWidth :: Box -> Float
+boxWidth (Box (Point x1 _) (Point x2 _)) = abs (x2 - x1)
 
 sectionHeight :: AxisBox -> Float
-sectionHeight (AxisBox (Box (Point _ y1) (Point _ y2))) = abs (y2 - y1)
+sectionHeight = boxHeight . runAxisBox
 
 sectionWidth :: AxisBox -> Float
-sectionWidth (AxisBox (Box (Point x1 _) (Point x2 _))) = abs (x2 - x1)
+sectionWidth = boxWidth . runAxisBox
 
 rotatePoint :: Angle -> Point -> Point
 rotatePoint angle (Point x y) =

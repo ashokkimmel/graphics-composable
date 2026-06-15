@@ -17,7 +17,7 @@ import Graphics.Compose.Internal.OpenGL.Text (renderTextToTexture)
 import Numeric.Geometry.Angle qualified as A
 import Graphics.Compose.Internal.OpenGL.Color (toGLColor)
 renderImage :: State -> Float -> Image -> IO ()
-renderImage s f (Image sect a) = renderShape s f (Translate (WithTranslate (-cx) (-cy) a))
+renderImage s f (Image sect a) = renderShape s f (Translate a (Translation (-cx) (-cy)))
   where
     Vector cx cy = sectionCenter sect
 
@@ -27,22 +27,22 @@ renderShape state f shape' = do
   GL.blendFunc $= (GL.SrcAlpha, GL.OneMinusSrcAlpha)
   case shape' of
     EmptyShape _ -> return () -- Don't render anything for an empty shape
-    AtomicShape (WithAntiAlias antiAlias atomicShape) -> do
+    AtomicShape atomicShape antiAlias -> do
       GL.lineSmooth $= if antiAlias == AntiAlias then GL.Enabled else GL.Disabled
       drawAtomicShape (stateTextures state) atomicShape
     Overlay shape1 shape2 -> do
       renderShape state f shape2
       -- Shape1 is on top of shape2, so we want to render it second so that it appears on top.
       renderShape state f shape1
-    Translate (WithTranslate x y shape) -> do
+    Translate shape (Translation x y) -> do
       GL.preservingMatrix $ do
         GL.translate (GL.Vector3 x y 0)
         renderShape state f shape
-    Scale (WithScale x y shape) -> do
+    Scale shape (ScaleFactor x y) -> do
       GL.preservingMatrix $ do
         GL.scale x y 1
         renderShape state f shape
-    Rotate (With angle shape) -> do
+    Rotate shape angle -> do
       GL.preservingMatrix $ do
         GL.rotate (A.toDeg angle) (GL.Vector3 0 0 1)
         renderShape state f shape
@@ -92,28 +92,46 @@ drawAtomicShape ref atomicShape = do
       GL.renderPrimitive GL.Lines $ do
         GL.vertex (GL.Vertex2 sx sy)
         GL.vertex (GL.Vertex2 ex ey)
-    NP (WithAngle ang a) -> do
-      GL.preservingMatrix $ do
-        GL.rotate (A.toDeg ang) (GL.Vector3 0 0 1)
-        drawNPAtomicShape ref a
+    NP a m -> drawNPAtomicShape ref m a
 
-drawNPAtomicShape :: IORef [Texture] -> NPAtomicShape -> IO ()
-drawNPAtomicShape x (Ellipse (WithShapeColors filled outline (EllipseShape w h Nothing))) = 
-  drawNPAtomicShape x (Ellipse (WithShapeColors filled outline (EllipseShape w h (Just (A.fromRad (2 * pi))))))
-drawNPAtomicShape _ (Ellipse (WithShapeColors filled outline  (EllipseShape w h (Just wedgeAngle)))) = do
+-- | Build a 4x4 column-major OpenGL matrix that applies the given 2x2 linear
+-- transform to X/Y, leaving Z/W untouched.
+m2x2ToGLMatrix :: M2x2 -> IO (GL.GLmatrix GL.GLfloat)
+m2x2ToGLMatrix (M2x2 (Vector a c) (Vector b d)) =
+  GL.newMatrix GL.ColumnMajor
+    [ a, c, 0, 0
+    , b, d, 0, 0
+    , 0, 0, 1, 0
+    , 0, 0, 0, 1
+    ]
+
+-- | Scale both columns of a 2x2 matrix by a scalar.
+scaleM2x2Scalar :: Float -> M2x2 -> M2x2
+scaleM2x2Scalar k (M2x2 (Vector a c) (Vector b d)) = M2x2 (Vector (a * k) (c * k)) (Vector (b * k) (d * k))
+
+-- | The determinant of a 2x2 matrix, i.e. the factor by which it scales area.
+detM2x2 :: M2x2 -> Float
+detM2x2 (M2x2 (Vector a c) (Vector b d)) = a * d - b * c
+
+drawNPAtomicShape :: IORef [Texture] -> M2x2 -> NPAtomicShape -> IO ()
+drawNPAtomicShape x m (Ellipse Nothing colors) =
+  drawNPAtomicShape x m (Ellipse (Just (A.fromRad (2 * pi))) colors)
+drawNPAtomicShape _ m (Ellipse (Just wedgeAngle) (ShapeColors filled outline)) = do
   GL.preservingMatrix $ do
-    GL.scale 1 (h / w) 1
+    glMat <- m2x2ToGLMatrix m
+    GL.multMatrix glMat
     let n = round $ A.toDeg wedgeAngle :: Int  -- Higher tessellation for smoother circles
         fullCircle = A.fromRad (2 * pi)
-    case filled of 
-      Just filledColor -> do 
+        unitCircleVertex angle = GL.Vertex2 (A.cos angle) (A.sin angle)
+    case filled of
+      Just filledColor -> do
         GL.color $ toGLColor filledColor
         if wedgeAngle >= fullCircle A.- A.fromRad 0.0001
           then GL.renderPrimitive GL.Polygon $ do
                  mapM_
                    (\i ->
                      let angle = wedgeAngle A.* (fromIntegral i / fromIntegral n)
-                      in GL.vertex (GL.Vertex2 (w / 2 * A.cos angle) (w / 2 * A.sin angle))
+                      in GL.vertex (unitCircleVertex angle)
                    )
                    [0 .. n]
           else GL.renderPrimitive GL.TriangleFan $ do
@@ -121,7 +139,7 @@ drawNPAtomicShape _ (Ellipse (WithShapeColors filled outline  (EllipseShape w h 
                  mapM_
                    (\i ->
                      let angle = wedgeAngle A.* (fromIntegral i / fromIntegral n)
-                      in GL.vertex (GL.Vertex2 (w / 2 * A.cos angle) (w / 2 * A.sin angle))
+                      in GL.vertex (unitCircleVertex angle)
                    )
                    [0 .. n]
       Nothing -> return ()
@@ -130,12 +148,17 @@ drawNPAtomicShape _ (Ellipse (WithShapeColors filled outline  (EllipseShape w h 
         GL.color $ toGLColor outlineColor
         GL.lineWidth $= 1
         GL.renderPrimitive GL.LineStrip $ do
-          mapM_ (\i -> let angle = wedgeAngle A.* (fromIntegral i / fromIntegral n) in GL.vertex (GL.Vertex2 (w / 2 * A.cos angle) (w / 2 * A.sin angle))) [0 .. n]
+          mapM_ (\i -> let angle = wedgeAngle A.* (fromIntegral i / fromIntegral n) in GL.vertex (unitCircleVertex angle)) [0 .. n]
       Nothing -> return ()
-  
-drawNPAtomicShape ref (Text (WithLineColor color ts)) = do
-  -- Rasterise the text into an RGBA image and draw it as a bitmap texture.
-  bmpData <- renderTextToTexture color ts
+
+drawNPAtomicShape ref m (Text ts color) = do
+  -- Rasterise the text at a point size derived from the area scaling of `m`,
+  -- so the residual matrix `m'` is close to identity for the common
+  -- (uniformly-scaled, unrotated) case, then draw it as a bitmap texture.
+  let k = sqrt (abs (detM2x2 m))
+      rasterSize = referenceTextSize * k
+      m' = if k == 0 then m else scaleM2x2Scalar (1 / k) m
+  bmpData <- renderTextToTexture rasterSize color ts
   let w = bitmapWidth bmpData
       h = bitmapHeight bmpData
 
@@ -161,10 +184,11 @@ drawNPAtomicShape ref (Text (WithLineColor color ts)) = do
   GL.currentColor $= GL.Color4 1.0 1.0 1.0 1.0
 
   GL.preservingMatrix $ do
+    glMat <- m2x2ToGLMatrix m'
+    GL.multMatrix glMat
     -- Offset by the section center so the bounding-box bottom-left aligns
     -- with the shape-space origin, matching the JuicyPixels backend.
-    GL.translate (GL.Vector3 (fromIntegral w / 2) (fromIntegral h / 2 * yScale ts) 0)
-    GL.scale (1 :: GL.GLfloat) (yScale ts :: GL.GLfloat) (1 :: GL.GLfloat)
+    GL.translate (GL.Vector3 (fromIntegral w / 2) (fromIntegral h / 2) 0 :: GL.Vector3 GL.GLfloat)
     GL.renderPrimitive GL.Polygon $
       forM_ (bitmapPath (fromIntegral w) (fromIntegral h) `zip` rowInfo) $
         \((polygonCoordX, polygonCoordY), (textureCoordX, textureCoordY)) -> do
@@ -174,7 +198,7 @@ drawNPAtomicShape ref (Text (WithLineColor color ts)) = do
   GL.currentColor $= oldColor
   GL.texture GL.Texture2D $= GL.Disabled
   freeTexture tex
-drawNPAtomicShape ref (Bitmap (WithScale xs ys imgData)) = do
+drawNPAtomicShape ref m (Bitmap imgData) = do
   let width  = bitmapWidth imgData
       height = bitmapHeight imgData
       eps = 0.001 :: Float
@@ -210,9 +234,10 @@ drawNPAtomicShape ref (Bitmap (WithScale xs ys imgData)) = do
   oldColor <- get GL.currentColor
   GL.currentColor $= GL.Color4 1.0 1.0 1.0 1.0
 
-  -- Apply scaling and draw textured polygon
+  -- Apply the NP transform and draw textured polygon
   GL.preservingMatrix $ do
-    GL.scale xs ys 1
+    glMat <- m2x2ToGLMatrix m
+    GL.multMatrix glMat
     GL.renderPrimitive GL.Polygon $
       forM_ (bitmapPath (fromIntegral width) (fromIntegral height) `zip` rowInfo) $
         \((polygonCoordX, polygonCoordY), (textureCoordX, textureCoordY)) -> do

@@ -15,10 +15,11 @@ import Graphics.Compose.Internal.Picture.Bitmap (BitmapData(..), PixelFormat(..)
 import qualified Data.Vector.Storable as VS
 
 
--- | Render text to a BitmapData texture that can be used in OpenGL.
-renderTextToTexture :: P.Color -> P.TextShape -> IO BitmapData
-renderTextToTexture color textShape = do
-  jpImg <- JPRender.renderText color textShape
+-- | Render text to a BitmapData texture that can be used in OpenGL,
+-- rasterised at the given point size.
+renderTextToTexture :: Float -> P.Color -> P.TextShape -> IO BitmapData
+renderTextToTexture sz color textShape = do
+  jpImg <- JPRender.renderText sz color textShape
   let width = JP.imageWidth jpImg
       height = JP.imageHeight jpImg
       pixels = JP.imageData jpImg
