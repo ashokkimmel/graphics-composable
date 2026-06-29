@@ -23,16 +23,19 @@ library
 
     exposed-modules:
         Numeric.Geometry.Angle 
+        Numeric.Geometry.Matrix 
+        Numeric.Geometry
         
         Graphics.Compose
-        Graphics.Compose.Window 
+        Graphics.Compose.Window
         Graphics.Compose.Color
         Graphics.Compose.Translate
         Graphics.Compose.Text
+        Graphics.Compose.Game
+        Graphics.Compose.Image
 
         Graphics.Compose.Internal.Picture
         Graphics.Compose.Internal.TH
-        Graphics.Compose.Internal.Image
 
         Graphics.Compose.Internal.OpenGL.Color
         Graphics.Compose.Internal.OpenGL.State

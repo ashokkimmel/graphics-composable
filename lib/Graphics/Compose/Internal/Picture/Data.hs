@@ -70,14 +70,18 @@ pattern Image :: AxisBox -> Shape -> Image
 pattern Image s sh <- Image' s sh
 {-# COMPLETE Image #-}
 -- | Overlay two images, taking the union of their bounding boxes.
+-- Each side's own (cached, untransformed) box is kept on the resulting
+-- 'Overlay' node so that later bounding-box queries (e.g. after a rotation)
+-- can cheaply tell when one side's box already encloses the other's,
+-- letting them skip recomputing the enclosed side's section.
 combineImage :: Image -> Image -> Image
-combineImage (Image s1 sh1) (Image s2 sh2) = Image' (s1 <> s2) (Overlay sh1 sh2)
+combineImage (Image s1 sh1) (Image s2 sh2) = Image' (s1 <> s2) (Overlay s1 sh1 s2 sh2)
 
 
 -- | The tree of drawing commands that make up an image.
 data ShapeF x a
-  = AtomicShapeF AtomicShape AntiAlias
-  | OverlayF x a a
+  = AtomicShapeF AntiAlias AtomicShape
+  | OverlayF x a x a
   | TranslateF a Translation
   | ScaleF a ScaleFactor
   | RotateF a Angle
@@ -85,14 +89,16 @@ data ShapeF x a
   | CropF (NonEmpty Point) a
   deriving (Functor, Foldable, Traversable,Show)
 data Shape' x = Shape {runShape :: (ShapeF x (Shape' x))} deriving Show
-type Shape = Shape' ()
+-- | @x@ caches each 'Overlay' branch's own axis-aligned bounding box.
+type Shape = Shape' AxisBox
 hylo :: Functor f => (a -> f a) -> (f b -> b) -> a -> b
 hylo coalg alg = go where
   go x = alg (fmap go (coalg x))
-pattern AtomicShape :: AtomicShape -> AntiAlias -> Shape
-pattern AtomicShape s aa = Shape (AtomicShapeF s aa)
-pattern Overlay :: Shape -> Shape -> Shape
-pattern Overlay s1 s2 = Shape (OverlayF () s1 s2)
+pattern AtomicShape :: AntiAlias -> AtomicShape -> Shape
+pattern AtomicShape aa s = Shape (AtomicShapeF aa s)
+-- | Overlay two shapes, each tagged with its own cached bounding box.
+pattern Overlay :: AxisBox -> Shape -> AxisBox -> Shape -> Shape
+pattern Overlay b1 s1 b2 s2 = Shape (OverlayF b1 s1 b2 s2)
 pattern Translate :: Shape -> Translation -> Shape
 pattern Translate s tr <- Shape (TranslateF s tr) where
   Translate s tr = Shape (TranslateF s tr)
@@ -105,10 +111,6 @@ pattern Crop points s = Shape (CropF points s)
 pattern Rotate :: Shape -> Angle -> Shape
 pattern Rotate s a = Shape (RotateF s a)
 {-# COMPLETE AtomicShape, Overlay, Translate, Scale, Rotate, EmptyShape, Crop #-}
-
-instance Semigroup Shape where
-  s1 <> s2 = Overlay s1 s2
-
 
 -- | A polygon vertex with optional Bézier control handles.
 -- @lpull@ / @rpull@ are the magnitudes of the left and right handles;
@@ -193,3 +195,6 @@ rotatePoint :: Angle -> Point -> Point
 rotatePoint angle (Point x y) =
   Point (x * A.cos angle - y * A.sin angle)
         (x * A.sin angle + y * A.cos angle)
+
+-- | An image parameterised by window size, for use with 'displayGLFull'.
+type Dynamic = (Float, Float) -> Image

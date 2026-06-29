@@ -13,7 +13,7 @@ module Graphics.Compose.Translate
     ,addTranslated,toImage)
     where
 
-import Graphics.Compose.Internal.Image qualified as I
+import Graphics.Compose.Image qualified as I
 import Graphics.Compose.Internal.Picture.Transform qualified as T
 
 import Graphics.Compose.Internal.Picture.Data qualified as D

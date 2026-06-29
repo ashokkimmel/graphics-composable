@@ -40,6 +40,8 @@ module Graphics.Compose
     , displayGL
     , displayGLFull
     , renderToJPImage
+    , renderToJPImageSimple
+    , Dynamic
       -- * Layout
     , textWith 
       -- ** Stacking
@@ -84,9 +86,14 @@ module Graphics.Compose
     , data RGB255
     , subPoints
     , unList 
+    , disp
     ) where
 
-import Graphics.Compose.Internal.Image
+import Graphics.Compose.Image
 import Graphics.Compose.Internal.Picture
 import Graphics.Compose.Internal.OpenGL.JuicyPixels 
 import Graphics.Compose.Window
+import Graphics.Compose.Color (white)
+
+disp :: Image -> IO ()
+disp = displayGLFull (800,800) white 

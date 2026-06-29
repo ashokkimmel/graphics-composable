@@ -18,7 +18,6 @@ module Main (main) where
 import Graphics.Compose
 import Graphics.Compose.Translate qualified as T
 import Graphics.Compose.Color as C
-import Graphics.Compose.Internal.OpenGL.State qualified as RS
 import Codec.Picture qualified as JP
 import Graphics.Compose.Text (text)
 import Test.Tasty (defaultMain, testGroup, TestTree)
@@ -53,10 +52,9 @@ goldenGL name img =
     goldenFile 
     outFile 
     (do
-       state <- RS.initState
-       jpimg <- renderToJPImage (round $ imageWidth img, round $ imageHeight img) C.white state 1.0 img
+       jpimg <- renderToJPImageSimple (round $ imageWidth img, round $ imageHeight img) C.white img
        JP.savePngImage outFile (JP.ImageRGBA8 jpimg)
-    )  where 
+    )  where
       goldenFile = goldenDir </> name <> ".png"
       outFile    = outDir    </> name <> ".png"
 -- | This function puts two images besides each other. This allows for me to visually inspect the differences between the golden and the output images. 

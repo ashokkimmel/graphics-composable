@@ -85,13 +85,45 @@ minSection s1 s2 = Section $ \m ->
       Box q1 q2 = runSection s2 m
   in Box (maxPoint p1 q1) (minPoint p2 q2)
 
+-- | Does the first box (as a filled rectangle) contain the second?
+boxContains :: Box -> Box -> Bool
+boxContains (Box (Point ox1 oy1) (Point ox2 oy2)) (Box (Point ix1 iy1) (Point ix2 iy2)) =
+  ox1 <= ix1 && oy1 <= iy1 && ox2 >= ix2 && oy2 >= iy2
+
+-- | Combine the sections of an 'Overlay' node's two branches, given each
+-- branch's own cached (untransformed) bounding box.
+--
+-- If one branch's box already encloses the other's at identity, that
+-- containment holds under /any/ linear query transform too: every point of
+-- the enclosed branch's shape lies within its own box, so it also lies
+-- within the enclosing box, and linear maps preserve containment. So once
+-- we've computed the enclosing branch's true (transformed) section, we only
+-- need the enclosed branch's cached box transformed the cheap way (its four
+-- corners) to check whether it still fits inside — if so, the enclosed
+-- branch's own section can only make the union bigger by being recomputed
+-- the expensive way, so it's skipped entirely.
+overlaySection :: AxisBox -> Section -> AxisBox -> Section -> Section
+overlaySection b1 sect1 b2 sect2
+  | runAxisBox b1 `boxContains` runAxisBox b2 = skipEnclosed sect1 b2 sect2
+  | runAxisBox b2 `boxContains` runAxisBox b1 = skipEnclosed sect2 b1 sect1
+  | otherwise = sect1 <> sect2
+  where
+    skipEnclosed enclosing enclosedBox enclosedSect = Section $ \m ->
+      let outerBox = runSection enclosing m
+          innerApprox = runSection (pointsToSection' (toRectangle enclosedBox)) m
+      in if outerBox `boxContains` innerApprox
+           then outerBox
+           else let Box p1 p2 = outerBox
+                    Box q1 q2 = runSection enclosedSect m
+                in Box (minPoint p1 q1) (maxPoint p2 q2)
+
 -- | Get the cached axis-aligned bounding box of an image.
 getSection :: Image -> AxisBox
 getSection (Image ab _) = ab
 
 getShapeSection :: Shape -> Section
-getShapeSection (AtomicShape s _)      = getAtomicSection s
-getShapeSection (Overlay s1 s2)        = getShapeSection s1 <> getShapeSection s2
+getShapeSection (AtomicShape _ s)      = getAtomicSection s
+getShapeSection (Overlay b1 s1 b2 s2)  = overlaySection b1 (getShapeSection s1) b2 (getShapeSection s2)
 getShapeSection (Translate s tr)       = translateSection tr (getShapeSection s)
 getShapeSection (Scale s sf)           = scaleSection sf (getShapeSection s)
 getShapeSection (Rotate s angle)       = rotateSection angle (getShapeSection s)
@@ -206,16 +238,16 @@ imageHeight = sectionHeight . getSection
 imageWidth :: Image -> Float
 imageWidth = sectionWidth . getSection
 
-getTransformedSection :: ShapeF () Section -> Section
-getTransformedSection (AtomicShapeF atomicShape _) = getAtomicSection atomicShape
-getTransformedSection (OverlayF _ s1 s2)       = s1 <> s2
+getTransformedSection :: ShapeF AxisBox Section -> Section
+getTransformedSection (AtomicShapeF _ atomicShape) = getAtomicSection atomicShape
+getTransformedSection (OverlayF b1 s1 b2 s2)   = overlaySection b1 s1 b2 s2
 getTransformedSection (TranslateF sect tr)    = translateSection tr sect
 getTransformedSection (ScaleF sect sc)        = scaleSection sc sect
 getTransformedSection (RotateF sect angle)    = rotateSection angle sect
 getTransformedSection (CropF points sect)    = minSection (pointsToSection' points) sect
 getTransformedSection (EmptyShapeF (Point w h))   = dimToSection (w, h)
 
-useTransformation :: ShapeF () Image -> Image
+useTransformation :: ShapeF AxisBox Image -> Image
 useTransformation img = Image'
   { boundingBox = AxisBox $ runSection sect mempty
   , shape = Shape $ fmap shape img
